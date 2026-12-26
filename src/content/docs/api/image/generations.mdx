@@ -1,6 +1,6 @@
 ---
 title: 图像生成
-description: 使用 OpenAI 兼容的 POST /v1/images/generations 根据提示词生成图片，了解 model、prompt、n、size、quality、response_format 等字段、响应结构、按张或分辨率档位计费与 curl、Python 示例。
+description: 使用 OpenAI 兼容的 POST /v1/images/generations 根据提示词生成图片，了解 model、prompt、n、size、quality、response_format 等字段、Midjourney 专用参数、响应结构、按张/按分辨率档位/按次计费与 curl、Python 示例。
 sidebar:
   order: 1
 ---
@@ -47,6 +47,16 @@ curl https://25y.si/v1/images/generations \\
 下文示例使用的模型名与参数组合仅用于说明字段写法，不代表所有分组都能调用该模型或该模型支持全部参数。调用前请替换为当前分组实际可用的图像模型，并核对模型页中的支持范围。
 :::
 
+### Midjourney 专用参数
+
+河图 Midjourney 渠道当前在 `Midjourney 生图` 分组（分组倍率 `1`）上架 `midjourney` 与 `midjourney-niji8`，同样通过本页的 `POST /v1/images/generations` 调用。除 `prompt` 等通用字段外：
+
+- `midjourney`：通过 `speed` 选择快/慢档，可选 `"relax"`（默认，省略即 Relax）或 `"fast"`；暂不支持 Turbo。默认版本 8.2，需要 V9 时在 `prompt` 末尾加 `--v 9`。
+- `midjourney-niji8`：动漫与东方二次元风格，通过 `quality` 选择 `auto`（默认）或 `hd`；HD 不支持 `7:1`/`1:7`/`14:1`/`1:14` 画幅，且不支持 `mask`。
+- 两款模型均按次（按组）计费，每次成功请求返回一组 4 张图；`n` 固定为 `1`，`images` 可传最多 4 张 HTTPS 参考图 URL（JSON 数组，不是文件上传）。
+
+完整的字段约束、分档计费说明与 curl / Python SDK 示例见 [Midjourney 生图指南](/guide/midjourney/)。
+
 ## 请求体
 
 请求头需包含 `Content-Type: application/json`。常用字段如下：
@@ -55,7 +65,7 @@ curl https://25y.si/v1/images/generations \\
 | --- | --- | --- | --- |
 | `model` | string | 是 | 当前分组可用的图像生成模型。 |
 | `prompt` | string | 是 | 图像描述。语言、长度限制与是否支持负面提示由模型决定；过长的提示词可能被截断或被上游拒绝。 |
-| `n` | integer | 否 | 生成张数。取值 1–128，默认 1；并非所有模型支持大于 1，部分模型一次仅生成 1 张。请求数量会直接影响计费张数。 |
+| `n` | integer | 否 | 生成张数。取值 1–128，默认 1；并非所有模型支持大于 1，部分模型一次仅生成 1 张。请求数量会直接影响计费张数。Midjourney 渠道固定为 `1`，见上文「Midjourney 专用参数」。 |
 | `size` | string | 否 | 输出尺寸，常见形式为 `1024x1024`、`1536x1024`、`1024x1536` 等，必须用字符 `x` 分隔，不能写乘号 `×`。可用取值由模型决定；不传时由模型使用默认尺寸。按分辨率档位计费的模型会用尺寸折算计费档位。 |
 | `quality` | string | 否 | 质量或分辨率档位。取值因模型而异：OpenAI 图像模型常见 `auto`、`low`、`medium`、`high`、`standard`、`hd`；当前四款 Gemini 生图模型（`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`）按输出档位计费，可使用 `1K`、`2K`、`4K`（不区分大小写，如 `2K`、`4k`）。其中 `gemini-nano-banana-2.1` 与 `gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro` 与 `gemini-nano-banana-2` 由渠道按 `quality` 动态映射上游 SKU，1K 为默认档位。`gemini-nano-banana-3` 当前仅配置 `1K`/`2K`/`4K`，8K 未配置。传了模型不支持的值可能被忽略或返回 400。 |
 | `response_format` | string | 否 | 响应中图片的返回形式：`url`（返回可下载的图片链接）或 `b64_json`（返回 Base64 编码的图片数据）。是否两种都支持由模型与上游决定；不传时使用模型默认行为。 |
@@ -120,6 +130,7 @@ curl https://25y.si/v1/images/generations \\
 
 - **按张固定价**：每张图片一个单价，实际计费张数通常以实际生成的图片数量为准（可能等于请求的 `n`，也可能因上游返回不同而异），重试会额外产生请求与费用。
 - **按分辨率/质量档位计价**：上述四款 Gemini 生图模型均按 `quality` 档位（`1K`/`2K`/`4K`）动态计费，1K 与 2K 同价、4K 更高；`image_count` 由请求的 `n` 决定。`gemini-nano-banana-2.1`、`gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro`、`gemini-nano-banana-2` 由渠道按 `quality` 动态映射上游 SKU（1K 为默认）。`gemini-nano-banana-3` 当前仅配置 `1K`/`2K`/`4K`，8K 未配置。具体档位划分、默认档位与单价以模型页和[模型定价数据](/api/models/pricing/)实时为准，本页不写死金额。
+- **按次（按组）**：当前 Midjourney 生图渠道的 `midjourney` 与 `midjourney-niji8` 每次成功请求按组计费一次，每次返回一组 4 张图不计为 4 次；`midjourney` 按 `speed` 分档（`relax` 默认档与 `fast` 档单价不同），`midjourney-niji8` 当前 `auto`/`hd` 同价按次。具体价格以模型页和[模型定价数据](/api/models/pricing/)实时为准，详见 [Midjourney 生图指南](/guide/midjourney/)。
 - **按 token 或混合维度**：少数模型可能按输入/输出 token 或组合维度计价，具体规则由平台配置决定。
 
 :::note[关于 `image_count`]
@@ -200,6 +211,7 @@ for index, item in enumerate(payload.get("data", [])):
 | HTTP 状态 / 现象 | 常见原因 | 处理建议 |
 | --- | --- | --- |
 | `400`，参数校验错误 | 缺少 `model` 或 `prompt`；`size` 使用了 `×`；`n` 超出 1–128；`quality` 或 `size` 不被该模型支持；指定了不支持的字段值。 | 按错误 `message` 修正参数；先用最小参数集测试，再逐项添加可选字段。 |
+| `400`，Midjourney 参数被拒（如 `invalid_media_option`） | `midjourney` 的 `speed` 不是 `relax`/`fast`；`n` 不是 `1`；`images` 超过 4 张或不是 HTTPS URL 数组；`midjourney-niji8` 使用了不支持的 `mask` 或极端画幅。 | 按 [Midjourney 生图指南](/guide/midjourney/) 修正 `speed`、`n=1`、`images` 与 `quality`；参考图使用 HTTPS 数组而不是上传。 |
 | `400`，内容被拦截或拒绝 | 提示词触发上游内容安全策略，或上游返回审核错误。 | 调整提示词与素材；不要原样反复重试。 |
 | `401` | 未带 Key、Key 无效或已过期。 | 检查 `Authorization` 与 Key 状态。 |
 | `403` / `404` / 模型不可用 | Key 所在分组未开放该图像模型，或所选渠道不提供 `/v1/images/generations`。 | 用[模型列表](/api/models/list-models/)确认模型可见；检查 Key 分组；换用实际支持的模型。 |
@@ -212,7 +224,7 @@ for index, item in enumerate(payload.get("data", [])):
 
 - 生成的图片数量、尺寸和质量档位会直接影响费用。批量生成前先确认单价与计费维度，避免对同一提示词自动无限重试。
 - 图片 URL 可能包含临时签名，不要将真实生成结果链接或 Base64 内容粘贴到公开文档、Issue 或日志中。
-- 使用参考图、蒙版或图生图，请改用[图像编辑](/api/image/edits/)；不同模型对多参考图、蒙版的支持差异很大。
+- 使用通用图像模型做参考图、蒙版或图生图，请改用[图像编辑](/api/image/edits/)；Midjourney 渠道例外，其参考图是直接放在本页接口请求体里的 `images` HTTPS 数组（最多 4 张，不是文件上传），见 [Midjourney 生图指南](/guide/midjourney/)。不同模型对多参考图、蒙版的支持差异很大。
 - 更多错误码约定见[错误响应与限流](/start/errors-and-rate-limits/)，内容输入相关说明见[多模态输入指南](/guide/multimodal/)。
 
 ## 相关链接

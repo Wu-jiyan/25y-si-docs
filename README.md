@@ -89,7 +89,7 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 | 分组 | 约定目录 | 页面与 `sidebar.order` |
 | --- | --- | --- |
 | 开始使用 | `start/` | `overview` 1、`quickstart` 2、`authentication` 3、`models-and-groups` 4、`errors-and-rate-limits` 5 |
-| 开发指南 | `guide/` | `streaming` 1、`tool-calling` 2、`multimodal` 3、`protocol-compatibility` 4、`sdk-and-clients` 5、`video-tasks` 6、`official-video-link` 7 |
+| 开发指南 | `guide/` | `streaming` 1、`tool-calling` 2、`multimodal` 3、`protocol-compatibility` 4、`sdk-and-clients` 5、`video-tasks` 6、`official-video-link` 7、`midjourney` 8 |
 | API 参考 · 文本生成 | `api/text/` | `chat-completions` 1、`responses` 2、`completions` 3、`messages` 4、`gemini` 5、`embeddings` 6、`rerank` 7 |
 | API 参考 · 图像生成 | `api/image/` | `generations` 1、`edits` 2 |
 | API 参考 · 视频生成 | `api/video/` | `create` 1、`status` 2、`content` 3 |
