@@ -138,6 +138,7 @@ export default defineConfig({
       credits: false,
       customCss: ['./src/styles/custom.css'],
       components: {
+        Head: './src/components/Head.astro',
         Header: './src/components/Header.astro',
         SiteTitle: './src/components/SiteTitle.astro',
         Hero: './src/components/Hero.astro',
@@ -169,6 +170,57 @@ export default defineConfig({
             name: 'theme-color',
             content: '#0c1117',
             media: '(prefers-color-scheme: dark)',
+          },
+        },
+        // og:title/description/url/site_name/type 与 twitter:card 已由 Starlight 默认输出，
+        // 这里只补它没有的分享图；图片固定为 public/og-cover.png（1200×630）。
+        {
+          tag: 'meta',
+          attrs: {
+            property: 'og:image',
+            content: 'https://docs.25y.si/og-cover.png',
+          },
+        },
+        {
+          tag: 'meta',
+          attrs: {
+            property: 'og:image:type',
+            content: 'image/png',
+          },
+        },
+        {
+          tag: 'meta',
+          attrs: {
+            property: 'og:image:width',
+            content: '1200',
+          },
+        },
+        {
+          tag: 'meta',
+          attrs: {
+            property: 'og:image:height',
+            content: '630',
+          },
+        },
+        {
+          tag: 'meta',
+          attrs: {
+            property: 'og:image:alt',
+            content: '二五云SI API 文档：25y.si 开发者文档',
+          },
+        },
+        {
+          tag: 'meta',
+          attrs: {
+            name: 'twitter:image',
+            content: 'https://docs.25y.si/og-cover.png',
+          },
+        },
+        {
+          tag: 'meta',
+          attrs: {
+            name: 'twitter:image:alt',
+            content: '二五云SI API 文档：25y.si 开发者文档',
           },
         },
       ],

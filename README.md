@@ -41,10 +41,11 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 
 ```text
 .
-├─ .github/workflows/publish.yml # GitHub Actions：Node 22.24.0 构建并推送仅含 dist 的 deploy 分支
-├─ astro.config.mjs            # 站点、i18n、侧栏分组、Starlight 主题与组件配置
+├─ .github/workflows/publish.yml # GitHub Actions：Node 22.24.0 构建并推送仅含 dist 的 deploy 分支，生产切换后提交 IndexNow
+├─ astro.config.mjs            # 站点、i18n、侧栏分组、Starlight 主题与组件配置（含全站 OG 图 head）
 ├─ src/
 │  ├─ components/
+│  │  ├─ Head.astro            # 全站 Head 覆写：robots meta + JSON-LD（404 只输出 noindex）
 │  │  ├─ Header.astro          # 顶栏：品牌、搜索、控制台入口、GitHub、主题切换
 │  │  ├─ SiteTitle.astro       # 品牌文字标（二五云SI / 文档）+ 远程站点图标
 │  │  ├─ Hero.astro            # 首页首屏（404 等非首页自动降级为简洁版）+ 远程站点图标
@@ -56,7 +57,11 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 │  ├─ content.config.ts        # Starlight docsLoader + docsSchema
 │  └─ styles/custom.css        # 设计 tokens、组件样式与深浅色主题
 ├─ public/
-│  └─ robots.txt               # 允许抓取，指向 sitemap-index.xml
+│  ├─ robots.txt               # 允许抓取，指向 sitemap-index.xml
+│  ├─ og-cover.png             # 1200×630 静态分享图（OG / Twitter Card）
+│  └─ 153ae594ae3052eb79881620ed91abef.txt # IndexNow 公开 key 文件（文件名即 key，内容仅 key）
+├─ scripts/
+│  └─ indexnow.mjs             # 生产切换后读取 dist/sitemap-0.xml 提交 IndexNow（仅 Node 内置模块）
 ├─ package.json
 ├─ package-lock.json
 └─ tsconfig.json
@@ -178,12 +183,37 @@ nginx / 宝塔：纯静态站点，root 指向 /www/wwwroot/docs.25y.si/current
 - 生产机 `/opt/25y-si-docs/pull-deploy.sh` 每分钟由 cron 触发，先用 `git ls-remote` 比较 `deploy` 分支 SHA；发现更新后下载对应 SHA 的 GitHub tarball 到 `/www/wwwroot/docs.25y.si/releases/<sha>/`，再原子切换 `current` 符号链接，并保留最近版本。
 - nginx / 宝塔是纯静态托管，root 指向 `/www/wwwroot/docs.25y.si/current`，由 nginx 直接提供静态文件与缓存（当前实测 `/_astro/` 带指纹资源为 `Cache-Control: max-age=31536000`，HTML 为 `max-age=300`）；线上**不运行 Node 服务**，构建和预览均在 CI 或本地完成。
 - 发布回滚通过把 `current` 指回上一个 `releases/<sha>` 完成；历史 release 可保留用于快速回退。
-- 构建产物是自包含的：`dist/index.html`、`dist/404.html`、各页面目录下的 `index.html`、`dist/_astro/` 静态资源、`dist/pagefind/` 搜索索引、`dist/sitemap-index.xml` 等。
+- 构建产物是自包含的：`dist/index.html`、`dist/404.html`、各页面目录下的 `index.html`、`dist/_astro/` 静态资源、`dist/pagefind/` 搜索索引、`dist/sitemap-index.xml`、`dist/og-cover.png` 等；CI 另写入 `dist/deploy-sha.txt` 供 IndexNow job 判断生产是否已切到本次提交。
 - 当前 `README.md` 记录的本地开发/构建基线仍为 Node.js 22.23.4（最低要求），CI 使用 Node.js 22.24.0。
+
+## SEO 与 IndexNow
+
+- **基础元数据（Starlight 默认，无需重复配置）**：每页唯一 `title` / `description`、`<link rel="canonical">`（与当前 URL 一致、末尾带 `/`）、`og:title`、`og:type=article`、`og:url`、`og:locale`、`og:description`、`og:site_name`、`twitter:card=summary_large_image`；favicon 仍统一为 `https://res.25y.cn/favicon.ico`。
+- **`src/components/Head.astro`（全站 Head 覆写）**：在默认 Head 之后追加 `<meta name="robots" content="index, follow, max-image-preview:large">` 与一段 `application/ld+json`：站点级 `Organization`（二五云SI，`https://25y.si/`）+ `WebSite`（二五云SI 文档，`https://docs.25y.si/`，`zh-CN`），首页为 `WebPage`，其余文档页为 `TechArticle`（`headline` / `description` / `inLanguage` / `url` / `isPartOf` / `author` / `publisher`）。不写虚构日期、评分或假 `SearchAction`（Pagefind 是纯客户端搜索，没有可提交的查询 URL）。404 只输出 `<meta name="robots" content="noindex, follow">`，不输出 JSON-LD；普通页面若在 frontmatter 显式配置了 robots meta，则以页面配置为准（404 始终 noindex）。
+- **分享图**：`public/og-cover.png`（1200×630 PNG，约 96 KB；品牌色 +「二五云SI API 文档」+ 现有 favicon 合成，不是手绘 SVG）。`astro.config.mjs` 的 `head` 为全站追加绝对地址的 `og:image`（含 type / width / height / alt）与 `twitter:image`（含 alt）；Starlight 已输出的 OG / Twitter 字段不重复声明。替换分享图时保持文件名与 1200×630 尺寸，并同步 `head` 中的 width / height。
+- **sitemap 与 robots**：`sitemap-index.xml` / `sitemap-0.xml` 由 `@astrojs/sitemap` 随构建自动生成，覆盖全部公开文档路由（当前 37 条，含 `/guide/midjourney/`），不含 `404.html`；`trailingSlash: 'always'` 下 URL 以 `/` 结尾。`public/robots.txt` 输出 `User-agent: *`、`Allow: /` 与 `Sitemap: https://docs.25y.si/sitemap-index.xml`。新增文档无需改这些文件。
+
+### IndexNow 自动提交
+
+- **公开 key（不是秘密）**：`153ae594ae3052eb79881620ed91abef`；`keyLocation` 为 <https://docs.25y.si/153ae594ae3052eb79881620ed91abef.txt>。仓库内 `public/153ae594ae3052eb79881620ed91abef.txt` 只含这 32 位 key 本身，`scripts/indexnow.mjs` 的 `KEY` 常量同步该值。IndexNow 规范要求 key 文件名必须为 `<key>.txt`，因此不另建 `public/indexnow-key.txt`。
+- **自动链路**：`main` push → `build` job 执行 `npm ci` / `npm run build`，并在 `dist/deploy-sha.txt` 写入本次 `GITHUB_SHA` 后上传 artifact → `deploy` job 推 `deploy` 分支 → 新增 `indexnow` job（`needs: [build, deploy]`，仅 `main`）。脚本从本次构建的 `dist/sitemap-0.xml` 解析同 host 的 `<loc>`（去重、排除 404、单次最多 10,000 条；当前 37 条），随后轮询 `https://docs.25y.si/deploy-sha.txt` 与 keyLocation（默认最多 300 秒、每 10 秒一次，均带 cache-busting 查询串以避开线上 `max-age=300` 缓存）。确认生产已切到本次构建且 key 内容正确后，才 `POST https://api.indexnow.org/indexnow`，JSON 字段为 `host`、`key`、`keyLocation`、`urlList`。HTTP 200 / 202 记为接受并输出状态；网络异常、非 200 / 202 或等待超时只输出 `::warning::` 并跳过，不阻断已完成的部署（`indexnow` job 另设 `continue-on-error: true`）。
+- **手动触发 / 排障**（在仓库根目录、已有 `dist/` 时）：
+
+  ```bash
+  # 等待与本次 main commit 对应的生产版本上线后再提交（GitHub Actions 中自动这样跑）
+  GITHUB_SHA=<当前 main commit> node scripts/indexnow.mjs
+  # 生产已在线时立即按当前 dist/sitemap-0.xml 提交
+  node scripts/indexnow.mjs
+  ```
+
+  本地模式 HTTP 非 200 / 202、未就绪或脚本异常会以退出码 1 结束并打印原因；`INDEXNOW_WAIT_SECONDS` 可调整等待上限（默认 300）。脚本只依赖 Node 22 内置模块，无新增 npm 依赖。首次上线由人工触发一次并记录 HTTP 状态；此后每次 `main` 构建发布后自动提交。
+- **轮换 key**：删除 `public/<旧key>.txt`，新增 `public/<新key>.txt`，并同步 `scripts/indexnow.mjs` 的 `KEY` 常量、本节及目录结构中的 key；无需任何 secret。轮换后的第一次提交需等待新 key 文件上线。
+- **边界**：IndexNow 只是向参与该协议的搜索引擎（Bing、Yandex 等，具体以各家支持为准）发送变更通知；Google、百度不通过 IndexNow 接收通知，提交成功不等于收录或排名。sitemap 也仍需搜索引擎自行抓取处理。
 
 ## 维护提示
 
 - 站点图标统一为 <https://res.25y.cn/favicon.ico>：修改时同步 `astro.config.mjs`（Starlight `favicon`）与 `SiteTitle.astro`、`Hero.astro`、`Footer.astro`（页面内图标）；不要在 `public/` 添加本地 favicon 或手绘 SVG logo。
+- SEO：robots meta 与 JSON-LD 在 `src/components/Head.astro`；分享图 / OG 字段改 `public/og-cover.png` 与 `astro.config.mjs` 的 `head`；IndexNow key、脚本与等待逻辑见「SEO 与 IndexNow」。页面 `title` / `description` 仍由各文档 frontmatter 提供且必须唯一。
 - 修改主色、间距、圆角、语义色、深浅色背景时，优先改 `src/styles/custom.css` 顶部 tokens；Starlight 组件与首页会一起跟随。
 - 首页入口卡片与快速开始的链接在 `src/components/landing/HomeContent.astro`；首屏按钮与文案在 `src/content/docs/index.mdx` 的 `hero` frontmatter 与 `src/components/Hero.astro`。
 - 新增一级导航分组时修改 `astro.config.mjs` 的 `navigation`；二级页面只需按约定目录与 `sidebar.order` 增加文件。

@@ -32,12 +32,16 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Stamp deploy SHA
+        run: printf '%s\n' "$GITHUB_SHA" > dist/deploy-sha.txt
+
       - name: Verify static output
         run: |
           set -euo pipefail
-          for f in dist/index.html dist/404.html dist/robots.txt dist/sitemap-index.xml dist/pagefind/pagefind.js; do
+          for f in dist/index.html dist/404.html dist/robots.txt dist/sitemap-index.xml dist/sitemap-0.xml dist/pagefind/pagefind.js dist/og-cover.png dist/deploy-sha.txt; do
             test -s "$f" || { echo "Missing or empty build output: $f"; exit 1; }
           done
+          test "$(cat dist/deploy-sha.txt)" = "$GITHUB_SHA"
           echo "Static files: $(find dist -type f | wc -l)"
           du -sh dist
 
@@ -81,3 +85,30 @@ jobs:
           git ls-files | head -20
           echo "Total files: $(git ls-files | wc -l)"
           git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/deploy
+
+  indexnow:
+    name: Submit sitemap URLs to IndexNow
+    needs: [build, deploy]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # IndexNow 只是收录通知：等待公网切换、网络或接口异常都不应让文档部署变红。
+    continue-on-error: true
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: docs-dist
+          path: dist
+
+      - name: Submit URLs to IndexNow
+        env:
+          INDEXNOW_WAIT_SECONDS: '300'
+        run: node scripts/indexnow.mjs

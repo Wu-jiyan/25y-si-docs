@@ -1,0 +1,76 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+
+const { starlightRoute } = Astro.locals;
+const { entry, lang, siteTitle } = starlightRoute;
+const isNotFound = entry.id === '404' || entry.id.endsWith('/404');
+const isHome = entry.id === '' || entry.id === 'index';
+
+// 站点级结构化数据只写仓库与站点可直接确认的事实，不虚构日期、评分或搜索 Action。
+const origin = (Astro.site ?? new URL('https://docs.25y.si')).origin;
+const organizationId = `${origin}/#organization`;
+const websiteId = `${origin}/#website`;
+const pageUrl = new URL(Astro.url.pathname, origin).href;
+const pageId = `${pageUrl}#${isHome ? 'webpage' : 'article'}`;
+const { title, description } = entry.data;
+
+const structuredData = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': organizationId,
+      name: '二五云SI',
+      url: 'https://25y.si/',
+    },
+    {
+      '@type': 'WebSite',
+      '@id': websiteId,
+      name: siteTitle,
+      url: `${origin}/`,
+      inLanguage: 'zh-CN',
+      publisher: { '@id': organizationId },
+    },
+    isHome
+      ? {
+          '@type': 'WebPage',
+          '@id': pageId,
+          name: title,
+          description,
+          inLanguage: lang,
+          url: pageUrl,
+          isPartOf: { '@id': websiteId },
+          about: { '@id': organizationId },
+        }
+      : {
+          '@type': 'TechArticle',
+          '@id': pageId,
+          headline: title,
+          description,
+          inLanguage: lang,
+          url: pageUrl,
+          mainEntityOfPage: pageUrl,
+          isPartOf: { '@id': websiteId },
+          author: { '@id': organizationId },
+          publisher: { '@id': organizationId },
+        },
+  ],
+}).replaceAll('<', '\\u003c');
+
+// 页面 frontmatter 若显式配置了 robots，则以页面配置为准。
+const hasCustomRobots = starlightRoute.head.some(
+  ({ tag, attrs }) => tag === 'meta' && attrs?.name === 'robots',
+);
+---
+
+<Default />
+{
+  isNotFound ? (
+    <meta name="robots" content="noindex, follow" />
+  ) : (
+    <>
+      {!hasCustomRobots && <meta name="robots" content="index, follow, max-image-preview:large" />}
+      <script type="application/ld+json" set:html={structuredData} />
+    </>
+  )
+}
