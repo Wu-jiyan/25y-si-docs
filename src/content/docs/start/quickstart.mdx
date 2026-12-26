@@ -104,7 +104,7 @@ python quickstart.py
 
 视频是异步任务：先 `POST /v1/videos` 创建任务拿到 `id`，再轮询 `GET /v1/videos/{id}`。对于官链渠道的 `-gl` 模型，任务完成后响应顶层会返回 `url` / `video_url`，这就是官方直链；其他视频模型不一定有这两个字段，缺失时改用 `/v1/videos/{id}/content` 下载。
 
-下面示例使用当前公开定价中 `视频` 分组的 `happywan-480p-gl`（llm2 官链模型），`seconds` 必须显式传 4–45 的整数。其他 `-gl` 模型是否走同一流程、字段和时长范围如何，以对应模型说明和实际响应为准。运行前把**视频分组**的 Key 放进 `SI_VIDEO_API_KEY`；它通常和上面聊天用的 Key 不是同一把。
+下面示例使用 `视频` 分组的 `happywan-480p-gl`（旧款 llm2 官链模型），`seconds` 必须显式传 4–45 的整数。当前 `视频` 分组已上架 9 个 llm2 `-gl` 模型（旧 `happywan-480p-gl` + 8 个新增 `-gl`）；新增模型同样走 `/v1/videos` 流程，但 `seconds` 范围（如 4–15、4–30、4–45 秒）、输入素材与按秒或按次计费差异以对应模型说明和定价为准。运行前把**视频分组**的 Key 放进 `SI_VIDEO_API_KEY`；它通常和上面聊天用的 Key 不是同一把。
 
 ```python title="video_demo.py · 提交、轮询并读取官链"
 import os

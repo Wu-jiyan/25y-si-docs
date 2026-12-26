@@ -10,7 +10,7 @@
 - **starlight-openapi 0.27.3**：已安装并保留，首版尚未接入配置；API Reference 目前按约定手写 MDX，后续再接入 OpenAPI。
 - **零外部静态资源**：不加载 Google Fonts、公共 CDN、外部图片、分析脚本或第三方运行时；字体使用本机系统字体栈，品牌图形为本地 SVG。
 
-版本均锁定在 `package.json` 与 `package-lock.json` 中。要求 Node.js ≥ 22.23.4（Astro 7 的最低版本要求）。项目实测环境为 Node.js 22.23.4 + npm 10.9.9。
+版本均锁定在 `package.json` 与 `package-lock.json` 中。本地开发/构建要求 Node.js ≥ 22.23.4（Astro 7 的最低版本要求），项目实测环境为 Node.js 22.23.4 + npm 10.9.9；GitHub Actions 使用 Node.js 22.24.0 构建。
 
 ## 本地开发
 
@@ -41,6 +41,7 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 
 ```text
 .
+├─ .github/workflows/publish.yml # GitHub Actions：Node 22.24.0 构建并推送仅含 dist 的 deploy 分支
 ├─ astro.config.mjs            # 站点、i18n、侧栏分组、Starlight 主题与组件配置
 ├─ src/
 │  ├─ assets/brand-mark.svg    # 自定义品牌图形（「25」+ 品牌蓝渐变）
@@ -62,6 +63,8 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 ├─ package-lock.json
 └─ tsconfig.json
 ```
+
+`deploy` 分支由 workflow 自动维护，只包含 `dist/` 构建产物，不要手动向该分支提交源码。
 
 ## 信息架构
 
@@ -158,28 +161,31 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 
 ```text
 GitHub main（源码）
-      │  GitHub Actions：npm ci → npm run build（Node 22.23.4）
+      │  GitHub Actions：.github/workflows/publish.yml
+      │  Node 22.24.0：npm ci → npm run build
       ▼
 GitHub deploy 分支（仅提交 dist/ 静态构建产物）
-      │  US 生产机 cron：git ls-remote 对比 deploy SHA
-      │  有更新时下载该 SHA 的 tarball
+      │  生产机 cron（每分钟）：/opt/25y-si-docs/pull-deploy.sh
+      │  用 git ls-remote 比较 deploy SHA；有更新时下载该 SHA 的 GitHub tarball
       ▼
 /www/wwwroot/docs.25y.si/releases/<sha>/
       │  原子切换符号链接
       ▼
 /www/wwwroot/docs.25y.si/current → releases/<sha>/
       │
-nginx / 宝塔：纯静态站点，root 指向 current
+nginx / 宝塔：纯静态站点，root 指向 /www/wwwroot/docs.25y.si/current
 ```
 
-- 线上只托管静态文件，**不运行 Node 服务**；构建和预览均在 CI 或本地完成。
+- 源码推送到 `main` 后，GitHub Actions workflow `.github/workflows/publish.yml` 在 Node.js 22.24.0 下执行 `npm ci` 与 `npm run build`，并把仅包含 `dist/` 的静态产物强推到 `deploy` 分支。
+- 生产机 `/opt/25y-si-docs/pull-deploy.sh` 每分钟由 cron 触发，先用 `git ls-remote` 比较 `deploy` 分支 SHA；发现更新后下载对应 SHA 的 GitHub tarball 到 `/www/wwwroot/docs.25y.si/releases/<sha>/`，再原子切换 `current` 符号链接，并保留最近版本。
+- nginx / 宝塔是纯静态托管，root 指向 `/www/wwwroot/docs.25y.si/current`，由 nginx 直接提供静态文件与缓存（当前实测 `/_astro/` 带指纹资源为 `Cache-Control: max-age=31536000`，HTML 为 `max-age=300`）；线上**不运行 Node 服务**，构建和预览均在 CI 或本地完成。
 - 发布回滚通过把 `current` 指回上一个 `releases/<sha>` 完成；历史 release 可保留用于快速回退。
 - 构建产物是自包含的：`dist/index.html`、`dist/404.html`、各页面目录下的 `index.html`、`dist/_astro/` 静态资源、`dist/pagefind/` 搜索索引、`dist/sitemap-index.xml` 等。
-- GitHub Actions workflow、生产机发布脚本与 nginx 配置由后续部署子代理负责，当前脚手架未创建这些文件。
+- 当前 `README.md` 记录的本地开发/构建基线仍为 Node.js 22.23.4（最低要求），CI 使用 Node.js 22.24.0。
 
 ## 维护提示
 
 - 修改主色、间距、圆角、语义色、深浅色背景时，优先改 `src/styles/custom.css` 顶部 tokens；Starlight 组件与首页会一起跟随。
 - 首页入口卡片与快速开始的链接在 `src/components/landing/HomeContent.astro`；首屏按钮与文案在 `src/content/docs/index.mdx` 的 `hero` frontmatter 与 `src/components/Hero.astro`。
 - 新增一级导航分组时修改 `astro.config.mjs` 的 `navigation`；二级页面只需按约定目录与 `sidebar.order` 增加文件。
-- `dist/`、`.astro/`、`node_modules/` 均已在 `.gitignore` 中忽略。`deploy` 分支发布产物时需在 workflow 中自行强制包含 `dist/`（例如 `git add -f dist` 或临时取消忽略）。
+- `dist/`、`.astro/`、`node_modules/` 均已在 `.gitignore` 中忽略。`.github/workflows/publish.yml` 会将 `dist/` 复制到独立临时目录后强推 `deploy` 分支，无需在 `main` 中提交构建产物。

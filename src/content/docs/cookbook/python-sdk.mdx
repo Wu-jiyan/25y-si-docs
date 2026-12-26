@@ -24,7 +24,7 @@ pip install -U openai requests
 | `SI_MODEL` | 对话脚本 | 选填，默认示例 `deepseek-v4.1-flash-1214`；建议显式设为 `GET /v1/models` 中当前可用的模型 ID。 |
 | `SI_BASE_URL` | 两个脚本 | 选填，默认 `https://25y.si/v1`；备用入口为 `https://ai.idcidiot.com/v1`。 |
 | `SI_VIDEO_API_KEY` | 视频脚本 | 运行视频脚本时必填；必须是一把能调用视频模型的 Key，通常是 `视频` 分组 Key，或 Auto 列表含 `视频` 的 Key。 |
-| `SI_VIDEO_MODEL` | 视频脚本 | 选填，默认示例 `happywan-480p-gl`；以当前在售的 `-gl` 官链模型为准。 |
+| `SI_VIDEO_MODEL` | 视频脚本 | 选填，默认示例 `happywan-480p-gl`；当前 `视频` 分组已上架 9 个 llm2 `-gl` 模型（旧 `happywan-480p-gl` + 8 个新增 `-gl`），实际可选以模型列表与定价为准。 |
 
 ```bash
 export SI_API_KEY="sk-..."
@@ -33,7 +33,7 @@ export SI_VIDEO_API_KEY="sk-..."             # 需要能调用视频模型；可
 ```
 
 :::caution[模型名与时长参数会变化]
-示例中的 `deepseek-v4.1-flash-1214`、`happywan-480p-gl` 只用于演示，可能调整或下架；`happywan-480p-gl` 当前要求 `seconds` 为 4–45 的整数，其他模型以对应说明为准。调用前请用 `GET /v1/models` 与[模型广场](https://25y.si/pricing)确认。
+示例中的 `deepseek-v4.1-flash-1214`、`happywan-480p-gl` 只用于演示，可能调整或下架；旧款 `happywan-480p-gl` 当前要求 `seconds` 为 4–45 的整数，新增 `-gl` 模型同样走 `/v1/videos` 流程，但 `seconds` 范围、输入素材与按秒或按次计费以对应模型说明和定价为准。调用前请用 `GET /v1/models` 与[模型广场](https://25y.si/pricing)确认。
 :::
 
 ## 完整示例：对话（非流式、流式与错误处理）

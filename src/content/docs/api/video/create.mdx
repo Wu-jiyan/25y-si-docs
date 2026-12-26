@@ -25,11 +25,13 @@ Authorization: Bearer $SI_API_KEY
 Content-Type: application/json
 ```
 
-Key 需要属于已开放目标视频模型的账号分组。当前公开在售的 `happywan-480p-gl` 位于 `视频` 分组；其它模型的分组要求以[模型列表](/api/models/list-models/)与[模型与分组](/start/models-and-groups/)为准。API Key 的获取与安全使用见[鉴权](/start/authentication/)。
+Key 需要属于已开放目标视频模型的账号分组。当前 `视频` 分组已上架 9 个 llm2 `-gl` 模型（旧 `happywan-480p-gl` + 8 个新增 `-gl`），均走 `/v1/videos`；其它模型的分组要求以[模型列表](/api/models/list-models/)与[模型与分组](/start/models-and-groups/)为准。API Key 的获取与安全使用见[鉴权](/start/authentication/)。
 
 ## 模型支持
 
 `model` 必须是当前 Key 分组中可用的视频模型，且上游插件支持 `openai-video`（`/v1/videos`）协议。可用模型与上架状态会变化，请以[模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)和模型页为准。
+
+当前 `视频` 分组已上架的 llm2 `-gl` 官链模型包括旧款 `happywan-480p-gl` 与 8 个新增 `-gl` 模型；完整名单见[官链视频说明](/guide/official-video-link/)。它们均走 `/v1/videos`，完成时由 llm2 `-gl` 渠道返回的 `url` / `video_url` 是可选官链字段；实际分组与可见性以 `/api/pricing`、模型页与 `/v1/models` 实时为准，本文示例仍使用 `happywan-480p-gl`。
 
 `/v1/videos` 的请求结构来自网关的视频任务插件，而不是所有模型共享一张固定参数表。不同模型/插件在以下几类字段上差异最大：
 
@@ -48,7 +50,7 @@ Key 需要属于已开放目标视频模型的账号分组。当前公开在售�
 | --- | --- | --- | --- |
 | `model` | string | 是 | 视频模型 ID，例如 `happywan-480p-gl`；须为当前分组已开放且走 `/v1/videos` 的模型。 |
 | `prompt` | string | 通常必填 | 视频内容提示词。多数视频模型要求非空；长度、语言与是否支持负面提示由模型决定。 |
-| `seconds` | number | 视模型而定 | 成片时长（秒）。例如 `happywan-480p-gl` 要求**显式传入 4–45 的整数**，缺失、小数或越界会在提交阶段返回 400；其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由上游决定。部分插件接受 `duration` 作为别名，但统一推荐使用 `seconds`，不要同时依赖两者。 |
+| `seconds` | number | 视模型而定 | 成片时长（秒）。例如旧款 `happywan-480p-gl` 要求**显式传入 4–45 的整数**，缺失、小数或越界会在提交阶段返回 400；当前新增 `-gl` 模型中，Seedance2.0 三款为 4–15 的整数，Seedance2.5/2.6 与 Muse 为 4–30，`happywan-720p-ref-gl` 为 4–45；按次模型 `seedance2.6-flash-720p-ref-call-gl` 支持省略 `seconds`。其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由上游决定，具体以模型说明为准。部分插件接受 `duration` 作为别名，但统一推荐使用 `seconds`，不要同时依赖两者。 |
 | `size` | string | 否 | 输出尺寸/画幅。仅部分模型支持，可用取值以模型说明为准。 |
 | `aspect_ratio` | string | 否 | 宽高比，例如 `16:9`、`9:16`。仅部分模型支持，且不一定与 `size` 同时生效。 |
 | `resolution` | string | 否 | 输出分辨率档位（如 `480p`、`720p`、`1080p` 等）。仅部分模型支持，允许取值以模型说明为准。 |
@@ -118,15 +120,15 @@ curl https://25y.si/v1/videos \\
 
 - **状态**：`queued`、`in_progress` 时继续等待；`completed` 时取成片；`failed` 时停止并查看错误。
 - **轮询建议**：首次约 3 秒后查询，间隔按约 1.5 倍递增，封顶约 15 秒；设置分钟级的总超时；`429` 时遵循 `Retry-After`。
-- **下载**：`happywan-480p-gl` 等 llm2 `-gl` 官链模型完成时可能在响应中提供 `url`/`video_url`，可直接下载；其他模型或没有官链时使用 `/content`。
+- **下载**：`happywan-480p-gl` 等 9 个 llm2 `-gl` 官链模型完成时，由 llm2 `-gl` 渠道返回的 `url`/`video_url` 可能出现在响应中，可直接下载；其他模型或没有官链时使用 `/content`。
 - **完整说明**：见[视频生成异步任务](/guide/video-tasks/)、[官链视频说明](/guide/official-video-link/)、[查询视频](/api/video/status/)与[下载视频](/api/video/content/)。
 
 ## 计费
 
 视频生成接口的计费方式以模型为单位，常见为**按秒**或**按次**：
 
-- **按秒**：`seconds` 等时长参数决定计费用量。当前 `happywan-480p-gl` 按成片秒数计费，因此必须准确传入 `seconds`；其它模型是否按秒、按哪些维度计费，以模型页与[模型定价数据](/api/models/pricing/)为准。
-- **按次**：每次任务请求按固定价计费；分组强制价或表达式计价等特殊规则以服务端配置为准。
+- **按秒**：`seconds` 等时长参数决定计费用量。旧款 `happywan-480p-gl` 按成片秒数计费，因此必须准确传入 `seconds`；其它新 `-gl` 模型是否按秒、按哪些维度计费，以模型说明、模型页与[模型定价数据](/api/models/pricing/)为准。
+- **按次**：每次任务请求按固定价计费，例如 `seedance2.6-flash-720p-ref-call-gl` 为按次计费并支持省略 `seconds`（具体以模型说明为准）；分组强制价或表达式计价等特殊规则以服务端配置为准。
 - **结算流程**：通常在提交阶段按预估用量预扣，任务完成后按实际结果结算差额；任务失败或超时按规则退款。最终费用以账单与实际结算为准。
 - **不写死价格**：各模型单价、分组倍率、在售状态可能随时调整；本页不给出具体金额或倍率，请以[模型定价数据](/api/models/pricing/)、模型页与[模型广场](https://25y.si/pricing)的实时信息为准。
 
@@ -151,7 +153,7 @@ curl -sS https://25y.si/v1/videos \\
   }'
 ```
 
-`happywan-480p-gl` 的 `seconds` 必须是 4–45 的整数。上例使用最小字段集合；参考图、画幅等可选参数是否支持及其字段名，以该模型当前说明为准。
+`happywan-480p-gl` 的 `seconds` 必须是 4–45 的整数。上例使用最小字段集合；参考图、画幅等可选参数是否支持及其字段名，以该模型当前说明为准。其它新增 `-gl` 模型的 `seconds` 范围、输入素材和按秒或按次计费差异，以对应模型说明与定价为准。
 
 ### Python
 

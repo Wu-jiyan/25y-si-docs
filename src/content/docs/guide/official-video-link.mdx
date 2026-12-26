@@ -22,7 +22,15 @@ sidebar:
 
 ## 当前支持范围
 
-官链能力由 **llm2 渠道上带 `-gl` 后缀的视频模型**提供。当前线上已确认上架的官链视频模型示例是 `happywan-480p-gl`；llm2 的其它 `-gl` 视频模型（如 `happywan-720p-ref-gl` 等）可能随站点上架情况出现，但**具体是否上架、属于哪个分组、支持哪些字段、时长范围与价格，均以[模型列表](/api/models/list-models/)与[模型定价数据](/api/models/pricing/)为准**，本页不承诺完整清单与在售状态。
+官链能力由 **llm2 渠道上带 `-gl` 后缀的视频模型**提供。当前 `视频` 分组已上架 **9 个 llm2 `-gl` 模型**：旧款 `happywan-480p-gl` + 8 个新增 `-gl` 模型，包括：
+
+- `happywan-480p-gl`（旧款，4–45 秒，按秒）
+- `seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`（4–15 秒）
+- `seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`muse2.0-gl`（4–30 秒）
+- `seedance2.6-flash-720p-ref-call-gl`（按次，4–30 秒，支持省略 `seconds`，具体以模型说明为准）
+- `happywan-720p-ref-gl`（4–45 秒）
+
+以上模型均仍走 `/v1/videos`，官链是 llm2 `-gl` 渠道返回的 `url` / `video_url`。每一款的 `seconds` 可传范围、输入素材要求以及按秒或按次计费差异，以对应模型说明与[模型定价数据](/api/models/pricing/)为准；实际可见性与分组请以实时[模型列表](/api/models/list-models/)、`/api/pricing` 和模型页为准。本页示例仍使用 `happywan-480p-gl`。
 
 `-gl` 只是命名上的识别特征，是否真正返回官链最终取决于**该模型在调用时的实际响应是否包含 `url` 或 `video_url`**。其它视频模型、非 llm2 渠道或普通渠道不属于官链范围，其完成响应不保证包含这两个字段。
 
@@ -33,11 +41,11 @@ sidebar:
 | 任务仍在 `queued` / `in_progress` | 没有成片链接 | 继续轮询，不要尝试拼接或猜测链接 |
 | 任务 `failed` | 不应有可用成片链接 | 停止轮询，按失败原因处理 |
 
-调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点、并核对分组。当前已确认的 `happywan-480p-gl` 要求显式传入 4–45 的整数 `seconds`；其它 `-gl` 模型的要求以其模型说明为准，不要假设全部相同。
+调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点、并核对分组。当前已上架的 9 个 llm2 `-gl` 模型（旧 `happywan-480p-gl` + 8 个新增 `-gl`）均走 `/v1/videos`；示例用的旧款 `happywan-480p-gl` 要求显式传入 4–45 的整数 `seconds`，新增模型的 `seconds` 范围（如 4–15、4–30、4–45 秒）、输入素材与按秒或按次计费差异以其模型说明和定价为准，不要假设全部相同。
 
 ## 完整调用流程
 
-下面以当前在售的官链模型 `happywan-480p-gl` 为例。只需要使用本站返回的任务 ID（形如 `task_xxx`）；上游内部任务 ID 由本站保存，不需要也不应该由你传入。
+下面以旧款在售官链模型 `happywan-480p-gl` 为例；其它新增 `-gl` 模型同样走 `/v1/videos` 流程，但 `seconds` 与输入素材要求可能不同。只需要使用本站返回的任务 ID（形如 `task_xxx`）；上游内部任务 ID 由本站保存，不需要也不应该由你传入。
 
 ### 1. 创建任务
 
