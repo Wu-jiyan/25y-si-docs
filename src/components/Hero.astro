@@ -1,6 +1,5 @@
 ---
 import { LinkButton } from '@astrojs/starlight/components';
-import mark from '../assets/brand-mark.svg';
 import SiIcon from './SiIcon.astro';
 
 const { starlightRoute } = Astro.locals;
@@ -103,7 +102,13 @@ const heroActions = isNotFound
 
               <div class="si-flow__endpoint">
                 <span class="si-flow__endpoint-icon">
-                  <img src={mark.src} alt="" width="24" height="24" />
+                  <img
+                    src="https://res.25y.cn/favicon.ico"
+                    alt=""
+                    width="24"
+                    height="24"
+                    decoding="async"
+                  />
                 </span>
                 <span class="si-flow__endpoint-text">
                   <span class="si-flow__endpoint-label">统一接入点</span>

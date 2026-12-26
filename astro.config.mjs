@@ -118,11 +118,8 @@ export default defineConfig({
       title: '二五云SI 文档',
       description:
         '二五云SI API 接入与使用文档：统一 OpenAI、Claude、Gemini 等多协议，覆盖文本、图像、视频与音频接口。',
-      logo: {
-        src: './src/assets/brand-mark.svg',
-        alt: '二五云SI',
-        replacesTitle: false,
-      },
+      // 浏览器 favicon 与页面内站点图标统一使用同一远程 ico。
+      // 页头/移动端站标由自定义 SiteTitle.astro 直接渲染该地址。
       favicon: 'https://res.25y.cn/favicon.ico',
       locales,
       social: [

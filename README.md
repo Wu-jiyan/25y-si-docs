@@ -8,7 +8,7 @@
 - **Starlight 0.43.4**：文档主题、侧栏、右侧目录、Pagefind 全文搜索、Expressive Code 代码高亮、自动 sitemap。
 - **Markdown**：使用 Astro 7 默认的 Sätteri 管线（`@astrojs/markdown-satteri` 0.5.1，已显式固定）。
 - **starlight-openapi 0.27.3**：已安装并保留，首版尚未接入配置；API Reference 目前按约定手写 MDX，后续再接入 OpenAPI。
-- **零外部静态资源**：不加载 Google Fonts、公共 CDN、外部图片、分析脚本或第三方运行时；字体使用本机系统字体栈，品牌图形为本地 SVG。
+- **站点图标统一远程 ico**：浏览器 favicon、页头/移动端站标、首页接入点图标与页脚落款统一使用 <https://res.25y.cn/favicon.ico>，不在仓库内维护手绘 logo/favicon；除该站点图标外，不加载 Google Fonts、公共 CDN、分析脚本或第三方运行时，字体使用本机系统字体栈。
 
 版本均锁定在 `package.json` 与 `package-lock.json` 中。本地开发/构建要求 Node.js ≥ 22.23.4（Astro 7 的最低版本要求），项目实测环境为 Node.js 22.23.4 + npm 10.9.9；GitHub Actions 使用 Node.js 22.24.0 构建。
 
@@ -44,12 +44,11 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 ├─ .github/workflows/publish.yml # GitHub Actions：Node 22.24.0 构建并推送仅含 dist 的 deploy 分支
 ├─ astro.config.mjs            # 站点、i18n、侧栏分组、Starlight 主题与组件配置
 ├─ src/
-│  ├─ assets/brand-mark.svg    # 自定义品牌图形（「25」+ 品牌蓝渐变）
 │  ├─ components/
 │  │  ├─ Header.astro          # 顶栏：品牌、搜索、控制台入口、GitHub、主题切换
-│  │  ├─ SiteTitle.astro       # 品牌文字标（二五云SI / 文档）
-│  │  ├─ Hero.astro            # 首页首屏（404 等非首页自动降级为简洁版）
-│  │  ├─ Footer.astro          # 页脚：分页/编辑链接 + 品牌落款
+│  │  ├─ SiteTitle.astro       # 品牌文字标（二五云SI / 文档）+ 远程站点图标
+│  │  ├─ Hero.astro            # 首页首屏（404 等非首页自动降级为简洁版）+ 远程站点图标
+│  │  ├─ Footer.astro          # 页脚：分页/编辑链接 + 品牌落款（远程站点图标）
 │  │  ├─ MobileMenuFooter.astro
 │  │  ├─ SiIcon.astro          # 本地内联 SVG 图标集
 │  │  └─ landing/HomeContent.astro
@@ -57,7 +56,6 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 │  ├─ content.config.ts        # Starlight docsLoader + docsSchema
 │  └─ styles/custom.css        # 设计 tokens、组件样式与深浅色主题
 ├─ public/
-│  ├─ favicon.svg              # 本地处方 favicon
 │  └─ robots.txt               # 允许抓取，指向 sitemap-index.xml
 ├─ package.json
 ├─ package-lock.json
@@ -185,6 +183,7 @@ nginx / 宝塔：纯静态站点，root 指向 /www/wwwroot/docs.25y.si/current
 
 ## 维护提示
 
+- 站点图标统一为 <https://res.25y.cn/favicon.ico>：修改时同步 `astro.config.mjs`（Starlight `favicon`）与 `SiteTitle.astro`、`Hero.astro`、`Footer.astro`（页面内图标）；不要在 `public/` 添加本地 favicon 或手绘 SVG logo。
 - 修改主色、间距、圆角、语义色、深浅色背景时，优先改 `src/styles/custom.css` 顶部 tokens；Starlight 组件与首页会一起跟随。
 - 首页入口卡片与快速开始的链接在 `src/components/landing/HomeContent.astro`；首屏按钮与文案在 `src/content/docs/index.mdx` 的 `hero` frontmatter 与 `src/components/Hero.astro`。
 - 新增一级导航分组时修改 `astro.config.mjs` 的 `navigation`；二级页面只需按约定目录与 `sidebar.order` 增加文件。

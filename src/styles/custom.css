@@ -1145,6 +1145,9 @@ nav.sidebar .sidebar-content {
 .si-footer__identity img {
   display: block;
   flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
   border-radius: 0.55rem;
 }
 
@@ -1566,8 +1569,10 @@ nav.sidebar .sidebar-content {
 
 .si-flow__endpoint-icon img {
   display: block;
+  flex-shrink: 0;
   width: 1.5rem;
   height: 1.5rem;
+  object-fit: contain;
 }
 
 .si-flow__endpoint-text {
