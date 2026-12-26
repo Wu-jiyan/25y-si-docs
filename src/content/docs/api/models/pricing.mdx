@@ -100,6 +100,19 @@ curl -sS https://25y.si/api/pricing -o pricing.json
 上例省略了 `model_ratio`、`model_price`、`completion_ratio`、`rating_score`、`aa_intelligence_score`、`original_price` 等数值字段，`rating`、`aa_source` 等展示值也只是占位，**都不是任何模型的真实报价、评分或排名**。真实数据请始终以实时响应为准。
 :::
 
+`original_price` 支持官方价表达式。下面是一个精简示例对象（占位值，并非真实报价）：
+
+```json title="original_price 的 expr 形态（占位值，并非真实报价）"
+"original_price": {
+  "currency": "CNY",
+  "expr": "tier(\"base\", u(\"seconds\") * 0.60)"
+}
+```
+
+:::note[`original_price` 的读取方式]
+`expr` 所表示官方价的金额单位由 `currency` 决定（例如 `CNY` 为人民币元），只用于原价与折扣参考，不参与扣费；`expr` 的语法与变量可能调整，客户端不要解析或复算，金额与展示以服务端为准。真实响应中的 `original_price` 可能只带固定字段，也可能只带 `expr`，请按可选字段做容错处理。
+:::
+
 ### 标识、展示与能力
 
 | 字段 | 类型 | 说明 |
@@ -153,7 +166,7 @@ curl -sS https://25y.si/api/pricing -o pricing.json
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `original_price` | object | 管理员配置的官方标价基准，仅用于展示原价与折扣；未配置时字段不出现。包含 `currency`、`input`、`output`、`cache_read`、`cache_write`、`request`，分时模型还可能带 `off_peak`（`input`、`output`、`cache_read`）。token 价格按每百万 token 计，`request` 为每次请求的价格。 |
+| `original_price` | object | 仅展示用的官方标价基准，不参与扣费；未配置时字段不出现。包含 `currency`，固定字段 `input`、`output`、`cache_read`、`cache_write`、`request`（token 价格按每百万 token 计，`request` 为每次请求的价格），以及可选的 `expr` 官方价表达式。配置了 `expr` 时优先于固定字段，用于多档、按次、按秒（如任务用量 `u("seconds")` 等）的官方价展示；此时旧固定字段可能全为 0 或省略，仅保留作兼容回退。`off_peak`（`input`、`output`、`cache_read`）仍只适用于固定字段的分时。`expr` 只用于原价与折扣参考，客户端不要解析或复算，金额与展示以服务端为准。 |
 | `rating` | string | 综合档位，如 `D`、`C`、`B`、`A`、`S`、`SS`、`SSS`、`EX`；可选。 |
 | `rating_score` | number | 综合评分（DeepSWE Pass@1 口径）；可选。 |
 | `aa_intelligence_score` | number | Artificial Analysis 智能指数分数；可选。 |
@@ -199,7 +212,7 @@ curl -sS https://25y.si/api/pricing -o pricing.json
 1. **确定可见分组**：读取 `usable_group`；再把每个模型的 `enable_groups` 与你实际使用的 Key 分组（或 Auto 分组范围）取交集。
 2. **匹配端点能力**：检查 `supported_endpoint_types` 是否包含目标端点的类型，例如文本对话对应 `openai` / `anthropic`，视频对应 `openai-video`。
 3. **按需排序**：可以参考 `model_order`（模型广场的推荐与用量排序）、`defaults`，或结合 `tags`、`context_length`、模态字段做业务筛选。不要写死模型清单。
-4. **展示价格信息**：优先展示服务端给出的 `original_price`（若 `original_price_settings.enabled`）、`group_ratio`、计费模式与计费维度；明确标注“以实际账单为准”。不要自行复算表达式或倍率作为收费依据。
+4. **展示价格信息**：若 `original_price_settings.enabled`，展示服务端提供的 `original_price` 官方价展示信息，以及 `group_ratio`、计费模式与计费维度，并明确标注“以实际账单为准”。配置了 `expr` 时，仅将其用于多档、按次或按秒等官方价展示，不要解析或复算 `expr`，也不要自行复算表达式或倍率作为收费依据；金额与展示以服务端为准。
 5. **短周期刷新**：响应为 `no-store`，服务端缓存约每分钟更新。请在页面打开时或按分钟级周期重新拉取，并对请求失败保留上一次结果同时提示“价格可能已过期”。
 6. **容错解析**：`description`、`billing_mode`、`billing_expr`、`billing_usage_schema`、`original_price` 等均为可选字段；新增字段也要能安全忽略。
 

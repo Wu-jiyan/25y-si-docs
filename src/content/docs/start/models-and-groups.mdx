@@ -34,7 +34,7 @@ sidebar:
 | `data[].model_ratio` / `completion_ratio` | 传统倍率计费使用的模型倍率与输出倍率；表达式计价模型上这两个字段不一定反映最终单价。 |
 | `data[].model_price` | `quota_type` 为 `1` 时使用的按次固定价。 |
 | `data[].billing_mode` / `billing_expr` | 出现 `tiered_expr` 时表示使用服务端计价表达式；表达式可能包含阶梯、分时、缓存或任务用量规则，不要在客户端解析或复算。 |
-| `data[].original_price` | 管理员配置的官方参考价，仅用于展示与折扣计算，不参与实际扣费；未配置时不出现。 |
+| `data[].original_price` | 管理员配置的官方参考价，由固定价格字段或可选的 `expr` 官方价表达式构成，仅用于展示与折扣参考，不参与实际扣费；未配置时不出现。 |
 | `original_price_settings` | 官方参考价的展示开关与汇率快照（`enabled`、`show_by_default`、`usd_cny_rate` 等）。 |
 
 完整字段定义、计费模式说明和示例见[模型定价数据](/api/models/pricing/)。
@@ -144,7 +144,7 @@ curl -sS https://25y.si/v1/models \
 
 ### 官方参考价与站内实付价
 
-`original_price` 是管理员配置的**官方参考价**（带币种、输入/输出/缓存读写/按次价格等字段，仅用于展示原价与折扣）。它**不参与实际扣费**，且是否默认展示由 `original_price_settings.enabled`、`show_by_default` 和访客开关决定。
+`original_price` 是管理员配置的**官方参考价**（带币种 `currency`、固定字段 `input`/`output`/`cache_read`/`cache_write`/`request`，以及可选的官方价表达式 `expr`，仅用于展示原价与折扣）。配置了 `expr` 时优先于固定字段，可用于多档、按次、按秒（如任务用量 `u("seconds")`）的官方价展示，此时旧固定字段可能全为 0 或省略，只保留兼容回退；`off_peak` 分时仍只适用于固定字段。`expr` 只用于原价与折扣参考，客户端不要解析或复算，金额与展示以服务端为准。它**不参与实际扣费**，且是否默认展示由 `original_price_settings.enabled`、`show_by_default` 和访客开关决定。
 
 站内实际扣费由服务端按模型定价配置（倍率、固定价或表达式）与分组规则（分组倍率、可能的强制价或附加规则）结合最终实际用量结算。由于币种换算、时段、阶梯与分组规则都可能不同，**官方参考价的折扣只作选型参考，不是固定报价**；实际费用以服务端结算与账单为准。价格随时可能调整，请不要在代码或文档里写死具体价格。
 
