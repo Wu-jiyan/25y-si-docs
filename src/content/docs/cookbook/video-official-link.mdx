@@ -1,11 +1,11 @@
 ---
 title: 官链视频完整示例
-description: 用 curl 与 Python requests 调用 /v1/videos 生成 happywan-480p-gl，轮询到 completed，读取官方直链下载或转存，并处理官链缺失、超时与临时错误。
+description: 用 curl 与 Python requests 调用 /v1/videos 生成 happywan-720p-ref-gl，轮询到 completed，读取官方直链下载或转存，并处理官链缺失、超时与临时错误。
 sidebar:
   order: 2
 ---
 
-这篇教程把官链视频从提交到落盘串成一条可复制的流程：用 `requests` 或 `curl` 调用 `POST /v1/videos` 创建 `happywan-480p-gl` 任务，轮询 `GET /v1/videos/{id}` 直到 `completed`，优先读取完成响应里的官方直链 `url` / `video_url` 下载；如果响应没有官链（或官链下载失败），再用 `GET /v1/videos/{id}/content` 兜底。
+这篇教程把官链视频从提交到落盘串成一条可复制的流程：用 `requests` 或 `curl` 调用 `POST /v1/videos` 创建 `happywan-720p-ref-gl` 任务，轮询 `GET /v1/videos/{id}` 直到 `completed`，优先读取完成响应里的官方直链 `url` / `video_url` 下载；如果响应没有官链（或官链下载失败），再用 `GET /v1/videos/{id}/content` 兜底。
 
 流程里用到的接口：
 
@@ -20,24 +20,25 @@ sidebar:
 
 ### 1. 准备 API Key 与分组
 
-- 到控制台创建 API Key，并把 Key 的分组设为 **`视频`**，或把 `视频` 加入该 Key 的 Auto 分组可用范围。分组名、当前在售模型与上架范围会变化，以控制台和[模型广场](https://25y.si/pricing)为准。
+- 到控制台创建 API Key，并把 Key 的分组设为 **`返官链 视频`**，或把 `返官链 视频` 加入该 Key 的 Auto 分组可用范围。分组名、当前在售模型与上架范围会变化，以控制台和[模型广场](https://25y.si/pricing)为准。
 - 用 `GET /v1/models` 核对当前 Key 的列表里是否有目标模型；这是判断 Key 能否调用最直接的方式。
 - 把 Key 放进环境变量 `SI_VIDEO_API_KEY`，不要写进代码、前端页面或日志。
 
 ### 2. 确认模型在售与字段约束
 
-本文以旧款 `happywan-480p-gl` 为例：它是当前在售的 `-gl` 官链视频模型，模型说明标注 4–45 秒、支持参考图、按秒计费。当前 `视频` 分组已上架 9 个 llm2 `-gl` 模型（旧 `happywan-480p-gl` + 8 个新增 `-gl`）；其它新增 `-gl` 模型同样走 `/v1/videos` 流程，但 `seconds` 范围（如 4–15、4–30、4–45 秒）、输入素材以及按秒或按次计费差异，以对应模型页、模型说明和[模型定价数据](/api/models/pricing/)为准。本文示例与脚本仍使用 `happywan-480p-gl`。
+本文以 `happywan-720p-ref-gl` 为例：它是当前在售的 `-gl` 官链视频模型，位于 `返官链 视频` 分组，模型说明标注 4–45 秒、支持参考图、按秒计费。当前 `返官链 视频` 分组已上架 8 个 llm2 `-gl` 模型：Seedance 2.0 三款（`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`）为 4–15 秒；`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl` 与 `muse2.0-gl` 为 4–30 秒；`happywan-720p-ref-gl` 为 4–45 秒，以上均按秒计费并需显式传入整数 `seconds`。`seedance2.6-flash-720p-ref-call-gl` 为按次固定价并支持省略 `seconds`（传入时为 4–30 的整数）。它们均走 `/v1/videos` 流程，输入素材以及计费差异以对应模型页、模型说明和[模型定价数据](/api/models/pricing/)为准。本文示例与脚本使用 `happywan-720p-ref-gl`。
 
 可以用公开定价接口查看当前上架的 `-gl` 视频模型：
 
 ```python
 import requests
 
-GROUP = "视频"  # 你的 Key 所属分组
+GROUP = "返官链 视频"  # 你的 Key 所属分组
 pricing = requests.get("https://25y.si/api/pricing", timeout=20).json()
 
 for item in pricing["data"]:
     name = item["model_name"]
+    # model tags 仍是展示标签「视频」，分组名是「返官链 视频」
     if name.endswith("-gl") and item.get("tags") == "视频" and GROUP in item.get("enable_groups", []):
         print(name, "|", item.get("description", ""))
 ```
@@ -49,28 +50,28 @@ for item in pricing["data"]:
 
 ### 3. 字段与响应要点
 
-对于 `happywan-480p-gl`，创建任务时必须显式传入：
+对于 `happywan-720p-ref-gl`，创建任务时必须显式传入：
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `model` | string | 是 | `happywan-480p-gl`；其它模型以模型页为准。 |
+| `model` | string | 是 | `happywan-720p-ref-gl`；其它模型以模型页为准。 |
 | `prompt` | string | 是 | 视频提示词，不能为空。 |
-| `seconds` | integer | 是 | 成片时长（秒）。当前 `happywan` 型号要求 **4–45 的整数**；缺失、传小数或超出范围会在提交阶段返回 400，且不会创建任务。 |
+| `seconds` | integer | 是 | 成片时长（秒）。当前 `happywan-720p-ref-gl` 要求 **4–45 的整数**；缺失、传小数或超出范围会在提交阶段返回 400，且不会创建任务。其他 `-gl` 模型的范围见上文（按次模型可省略 `seconds`）。 |
 
 可选字段（例如参考图、画幅等）取决于该模型上游支持情况，以模型页或模型说明为准。本文示例只使用最小字段集合，先把流程跑通，再按需要添加可选字段。
 
 :::caution[不要把响应当成一定含官链]
-`GET /v1/videos/{id}` 完成时，**只有官链插件**（当前 `-gl` 模型）会返回 `url` 与 `video_url`。其它视频模型、非官链渠道或上游未提供直链时，这两个字段可能不存在。代码必须把 `url` / `video_url` 当作可选字段，缺失时走 `/content` 兜底。
+`GET /v1/videos/{id}` 完成时，**只有官链插件**（当前 `-gl` 模型）会在响应顶层返回 `url` 与 `video_url`。其它视频模型、非官链渠道或上游未提供直链时，这两个字段可能不存在。代码必须把 `url` / `video_url` 当作可选字段，缺失时走 `/content` 兜底。
 :::
 
 ## 第一步：提交任务（curl）
 
-```bash title="创建 happywan-480p-gl 任务"
+```bash title="创建 happywan-720p-ref-gl 任务"
 curl -sS https://25y.si/v1/videos \
   -H "Authorization: Bearer $SI_VIDEO_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "happywan-480p-gl",
+    "model": "happywan-720p-ref-gl",
     "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
     "seconds": 4
   }'
@@ -82,7 +83,7 @@ curl -sS https://25y.si/v1/videos \
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-480p-gl",
+  "model": "happywan-720p-ref-gl",
   "status": "queued",
   "progress": 0,
   "created_at": 1760000000
@@ -122,7 +123,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-480p-gl",
+  "model": "happywan-720p-ref-gl",
   "status": "in_progress",
   "progress": 42,
   "created_at": 1760000000
@@ -133,7 +134,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-480p-gl",
+  "model": "happywan-720p-ref-gl",
   "status": "completed",
   "progress": 100,
   "created_at": 1760000000,
@@ -147,7 +148,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-480p-gl",
+  "model": "happywan-720p-ref-gl",
   "status": "failed",
   "progress": 100,
   "created_at": 1760000000,
@@ -158,7 +159,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \
 }
 ```
 
-- **`url` 与 `video_url`**：官方直链，指向模型提供方的下载地址。当前官链插件在完成时通常同时返回这两个字段，内容相同；代码里取 `info.get("url") or info.get("video_url")` 即可。它们是可选字段，非官链场景可能没有。
+- **`url` 与 `video_url`**：官方直链，指向模型提供方的下载地址。当前官链插件在完成响应顶层通常同时返回这两个字段，内容相同；代码里取 `info.get("url") or info.get("video_url")` 即可。它们是可选字段，非官链场景可能没有。
 - **`completed_at`**：完成时间（Unix 秒），可选。
 - **`error`**：失败时可能出现，包含 `code` 与 `message`。不同上游可能给出通用失败提示或更具体的原因摘要，不要依赖固定文案，也不要仅凭文案做自动重试。
 - **`progress`**：整数示意值，实际随任务进度变化；终态请只看 `status`。
@@ -175,7 +176,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \
 
 ```bash title="下载官方直链（占位地址，替换为实际返回值）"
 curl -L --fail --retry 3 --retry-delay 2 \
-  -o happywan-480p-gl.mp4 \
+  -o happywan-720p-ref-gl.mp4 \
   "https://official-cdn.example/..."
 ```
 
@@ -192,7 +193,7 @@ curl -L --fail --retry 3 --retry-delay 2 \
 
 ```bash title="使用 /content 兜底（需要 Bearer API Key）"
 curl -L --fail \
-  -o happywan-480p-gl.mp4 \
+  -o happywan-720p-ref-gl.mp4 \
   "https://25y.si/v1/videos/TASK_ID/content" \
   -H "Authorization: Bearer $SI_VIDEO_API_KEY"
 ```
@@ -210,9 +211,9 @@ python -m pip install requests
 export SI_VIDEO_API_KEY="sk-你的密钥"
 ```
 
-保存为 `happywan_official_link.py` 后执行 `python happywan_official_link.py`。脚本会提交一条 4 秒任务、轮询到完成、优先下载官链，失败时自动回退到 `/content`。
+保存为 `video_official_link.py` 后执行 `python video_official_link.py`。脚本会提交一条 4 秒任务、轮询到完成、优先下载官链，失败时自动回退到 `/content`。
 
-```python title="happywan_official_link.py"
+```python title="video_official_link.py"
 import os
 import time
 
@@ -275,9 +276,9 @@ def download(url: str, output: str, headers=None) -> bool:
 
 
 def main():
-    # 1) 创建任务：seconds 必须显式传 4–45 的整数
+    # 1) 创建任务：happywan-720p-ref-gl 的 seconds 必须显式传 4–45 的整数
     payload = {
-        "model": "happywan-480p-gl",
+        "model": "happywan-720p-ref-gl",
         "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
         "seconds": 4,
     }
@@ -306,7 +307,7 @@ def main():
         raise TimeoutError(f"等待任务 {task_id} 完成超时，请稍后到控制台核对状态")
 
     # 3) 优先下载官方直链；没有官链或下载失败时回退到 /content
-    output = "happywan-480p-gl.mp4"
+    output = "happywan-720p-ref-gl.mp4"
     official_url = video.get("url") or video.get("video_url")
 
     saved = False
@@ -336,10 +337,10 @@ if __name__ == "__main__":
 | HTTP 状态 / 现象 | 常见原因 | 建议处理 |
 | --- | --- | --- |
 | `401`，`{"error":{"message":"Invalid token (request id: ...)","type":"new_api_error","code":""}}` | 未带 Key、Key 无效或不可用。 | 检查 `Authorization` 与 Key 状态；不要用同一个无效 Key 重试。 |
-| `400`，`message` 含 `seconds must be an integer between 4 and 45` | `seconds` 缺失、非整数或不在 4–45 内。 | 显式传入整数 `seconds`；其它模型以其说明为准。 |
+| `400`，`message` 含 `seconds must be an integer between 4 and 45` | `seconds` 缺失、非整数或不在 4–45 内。 | 显式传入对应范围的整数 `seconds`；`happywan-720p-ref-gl` 为 4–45，其它模型以其说明为准（按次模型可省略）。 |
 | `400`，`code` 为 `plugin_request_invalid` | `prompt` 为空，或插件在构建上游请求时校验失败。 | 按 `message` 修正请求；确认 `model` 与字段拼写。 |
 | `400`，`task_not_exist` | 查询的任务 ID 不存在，或不属于当前 Key 的账号。 | 核对 Key 与任务 ID 是否来自同一账号；任务 ID 是否完整。 |
-| `403` 或提示模型/渠道不可用 | Key 的分组不包含 `视频`，或分组未上架该模型、渠道暂不可用。 | 核对 Key 分组与 Auto 分组；用 `GET /v1/models` 确认模型可见。 |
+| `403` 或提示模型/渠道不可用 | Key 的分组不包含 `返官链 视频`，或分组未上架该模型、渠道暂不可用。 | 核对 Key 分组与 Auto 分组；用 `GET /v1/models` 确认模型可见。 |
 | `429` | 提交、轮询或下载触发限流。 | 读取 `Retry-After`，指数退避后重试；降低轮询频率与下载并发。 |
 | `5xx` | 网关或上游临时错误。 | GET 轮询可退避重试；**POST 提交超时或 5xx 时任务可能已被受理，不要盲目重发**，先核对是否已产生任务再决定。 |
 | 轮询长时间停在 `queued` / `in_progress` | 排队或生成耗时较长。 | 继续按退避策略轮询到总超时；不要据此判定失败。 |
@@ -357,7 +358,7 @@ if __name__ == "__main__":
 
 ## 计费说明
 
-- `happywan-480p-gl` 按秒计费，`seconds` 既决定成片时长，也是计费用量；当前模型要求 `seconds` 为 4–45 的整数。
+- `happywan-720p-ref-gl` 按秒计费，`seconds` 既决定成片时长，也是计费用量；当前模型要求 `seconds` 为 4–45 的整数。当前 8 个 `-gl` 模型中，除 `seedance2.6-flash-720p-ref-call-gl` 按次固定价并支持省略 `seconds` 外，其余均按秒计费并需显式传入整数 `seconds`。
 - 具体单价、计费表达式与当前在售状态请查 [模型定价数据](/api/models/pricing/) 或[模型广场](https://25y.si/pricing)。**价格会变化，本文不写死任何金额，也不教你复现计费表达式**；所有费用以服务端账单与实际结算为准。
 - 任务提交成功即会进入计费流程；失败重试、重复提交都可能产生多次任务记录。请保存好任务 ID 与提交日志，便于对账。
 

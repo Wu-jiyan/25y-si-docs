@@ -123,7 +123,7 @@ export default defineConfig({
         alt: '二五云SI',
         replacesTitle: false,
       },
-      favicon: '/favicon.svg',
+      favicon: 'https://res.25y.cn/favicon.ico',
       locales,
       social: [
         {

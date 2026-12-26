@@ -18,11 +18,11 @@ sidebar:
 1. 登录[控制台](https://25y.si/console)，进入 **API 密钥** 页面，新建一把密钥，名称为便于识别的用途名。
 2. 按你要调用的模型选择分组。**分组是 Key 的属性，不在请求体里传递**；创建后也可以在 Key 上修改。
    - 普通对话与多模态：选择包含目标模型的分组，例如国模系列模型所在的 `国模 ...` 分组，具体以控制台分组下拉和[定价页](https://25y.si/pricing)为准。
-   - `happywan-480p-gl` 等官链视频模型：选择 `视频` 分组；如果选 `auto`，需要把 `视频` 加入该 Key 的 Auto 分组列表。`auto` 并不自动覆盖所有分组，也不保证包含 `视频`。
+   - `happywan-720p-ref-gl` 等官链视频模型：这些模型当前在 `返官链 视频` 分组，选择 `返官链 视频` 分组；如果选 `auto`，需要把 `返官链 视频` 加入该 Key 的 Auto 分组列表。`auto` 并不自动覆盖所有分组，也不保证包含 `返官链 视频`。
 3. 保存形如 `sk-...` 的 API Key。它只应放在环境变量或服务端密钥管理中，不要写进前端代码、提交到代码仓库或贴进公开日志。
 
 :::tip[聊天和视频建议分开建 Key]
-同一个模型通常只在部分分组上架。聊天模型大多在国模、GPT、Claude 等分组，而 `视频` 分组只承载视频模型。为不同任务各建一把 Key，排错和用量统计都会更清楚。
+同一个模型通常只在部分分组上架。聊天模型大多在国模、GPT、Claude 等分组，而 `返官链 视频` 分组只承载官链视频模型（当前 8 个 llm2 `-gl` 模型）。为不同任务各建一把 Key，排错和用量统计都会更清楚。
 :::
 
 ## 第 2 步：确认当前 Key 可用的模型
@@ -38,7 +38,7 @@ curl -sS https://25y.si/v1/models \
 成功时返回 `data` 数组，每个元素包含模型 `id` 和 `supported_endpoint_types`。后续请求里的 `model` 必须与 `id` 完全一致，大小写、点号和连字符都不能改。详细的字段说明见[模型列表](/api/models/list-models/)。
 
 :::caution[示例模型会过时]
-下文用 `deepseek-v4.1-flash-1214` 作为对话示例模型，用 `happywan-480p-gl` 作为官链视频示例模型。它们只用于演示写法，**不代表当前一定在你的分组可用，也不代表长期在售**。实际调用前请用 `/v1/models` 或[定价页](https://25y.si/pricing)确认。
+下文用 `deepseek-v4.1-flash-1214` 作为对话示例模型，用 `happywan-720p-ref-gl` 作为官链视频示例模型。它们只用于演示写法，**不代表当前一定在你的分组可用，也不代表长期在售**。实际调用前请用 `/v1/models` 或[定价页](https://25y.si/pricing)确认。
 :::
 
 ## 第 3 步：用 curl 调用对话接口
@@ -104,7 +104,7 @@ python quickstart.py
 
 视频是异步任务：先 `POST /v1/videos` 创建任务拿到 `id`，再轮询 `GET /v1/videos/{id}`。对于官链渠道的 `-gl` 模型，任务完成后响应顶层会返回 `url` / `video_url`，这就是官方直链；其他视频模型不一定有这两个字段，缺失时改用 `/v1/videos/{id}/content` 下载。
 
-下面示例使用 `视频` 分组的 `happywan-480p-gl`（旧款 llm2 官链模型），`seconds` 必须显式传 4–45 的整数。当前 `视频` 分组已上架 9 个 llm2 `-gl` 模型（旧 `happywan-480p-gl` + 8 个新增 `-gl`）；新增模型同样走 `/v1/videos` 流程，但 `seconds` 范围（如 4–15、4–30、4–45 秒）、输入素材与按秒或按次计费差异以对应模型说明和定价为准。运行前把**视频分组**的 Key 放进 `SI_VIDEO_API_KEY`；它通常和上面聊天用的 Key 不是同一把。
+下面示例使用 `返官链 视频` 分组的 `happywan-720p-ref-gl`（4–45 秒，按秒计费的 llm2 官链模型），`seconds` 必须显式传 4–45 的整数。当前 `返官链 视频` 分组已上架 8 个 llm2 `-gl` 模型：`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`、`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`seedance2.6-flash-720p-ref-call-gl`、`happywan-720p-ref-gl`、`muse2.0-gl`，均走 `/v1/videos`。`seconds` 范围：Seedance 2.0 三款为 4–15 的整数；`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl` 与 `muse2.0-gl` 为 4–30 的整数；`happywan-720p-ref-gl` 为 4–45 的整数；`seedance2.6-flash-720p-ref-call-gl` 按次固定价，支持省略 `seconds`（传入时为 4–30 的整数）。除按次模型外，其余按秒模型都必须显式传入整数 `seconds`，具体以插件和模型说明为准。运行前把 `返官链 视频` 分组的 Key 放进 `SI_VIDEO_API_KEY`；它通常和上面聊天用的 Key 不是同一把。
 
 ```python title="video_demo.py · 提交、轮询并读取官链"
 import os
@@ -115,16 +115,16 @@ import requests
 BASE = "https://25y.si/v1"
 api_key = os.environ.get("SI_VIDEO_API_KEY")
 if not api_key:
-    raise SystemExit("请先设置环境变量 SI_VIDEO_API_KEY（视频分组 Key）")
+    raise SystemExit("请先设置环境变量 SI_VIDEO_API_KEY（分组：返官链 视频）")
 HEAD = {"Authorization": f"Bearer {api_key}"}
 
 created = requests.post(
     f"{BASE}/videos",
     headers=HEAD,
     json={
-        "model": "happywan-480p-gl",  # llm2 官链示例模型；以当前可用的 -gl 模型为准
+        "model": "happywan-720p-ref-gl",  # llm2 官链示例模型；当前在「返官链 视频」分组，以可用的 -gl 模型为准
         "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
-        "seconds": 4,                 # happywan 当前要求 4–45 的整数
+        "seconds": 4,                 # happywan-720p-ref-gl 要求 4–45 的整数
     },
     timeout=60,
 )
@@ -159,7 +159,7 @@ else:
 # 官链可能带时效签名，拿到后尽快转存；完整示例见 /cookbook/video-official-link/。
 ```
 
-运行前设置视频分组的 Key：`export SI_VIDEO_API_KEY="sk-..."`，再执行 `python video_demo.py`。
+运行前设置 `返官链 视频` 分组的 Key：`export SI_VIDEO_API_KEY="sk-..."`，再执行 `python video_demo.py`。
 
 完整字段、下载与兜底写法见[官链视频完整示例](/cookbook/video-official-link/)；视频接口的通用流程见[视频任务指南](/guide/video-tasks/)与[官链视频指南](/guide/official-video-link/)。
 

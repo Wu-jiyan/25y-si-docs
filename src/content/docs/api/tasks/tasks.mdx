@@ -39,14 +39,14 @@ Content-Type: application/json
 - `model` 必填，且必须属于路径中指定的任务插件所支持的模型；
 - 其余字段由插件定义，可能必填也可能可选。例如视频任务通常提供 `prompt`、时长等参数，音乐或图片任务的字段则各不相同。
 
-下面以当前上架的视频模型 `happywan-480p-gl` 为例。它在二五云SI 的任务插件 key 为 `llm2-video`；如果站点后续调整插件或模型，请以模型页、模型列表或返回的错误提示为准，替换为实际的插件 key 与模型 ID。
+下面以当前上架的视频模型 `happywan-720p-ref-gl` 为例。它当前位于 `返官链 视频` 分组，在二五云SI 的任务插件 key 为 `llm2-video`；如果站点后续调整插件或模型，请以模型页、模型列表或返回的错误提示为准，替换为实际的插件 key 与模型 ID。
 
 ```bash title="提交任务（字段由插件定义）"
 curl -sS -X POST "https://25y.si/v1/tasks/llm2-video" \
   -H "Authorization: Bearer $SI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "happywan-480p-gl",
+    "model": "happywan-720p-ref-gl",
     "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
     "seconds": 4
   }'
@@ -59,7 +59,7 @@ curl -sS -X POST "https://25y.si/v1/tasks/llm2-video" \
   "id": "task_xxx",
   "task_id": "task_xxx",
   "status": "queued",
-  "model": "happywan-480p-gl",
+  "model": "happywan-720p-ref-gl",
   "created_at": 1760000000
 }
 ```
@@ -214,7 +214,7 @@ curl -L \
 
 ## 示例：Python 完整流程
 
-下面的示例以 `happywan-480p-gl` 为例，演示提交、轮询、列出产物并下载第一个产物。它仅用于演示通用任务流程；生产环境请补充更完整的退避与超时控制（可参考[官链视频完整示例](/cookbook/video-official-link/)中的写法）。
+下面的示例以 `happywan-720p-ref-gl` 为例，演示提交、轮询、列出产物并下载第一个产物。它仅用于演示通用任务流程；生产环境请补充更完整的退避与超时控制（可参考[官链视频完整示例](/cookbook/video-official-link/)中的写法）。
 
 ```python title="submit → poll → artifacts → download"
 import os
@@ -230,7 +230,7 @@ SESSION.headers["Authorization"] = f"Bearer {os.environ['SI_API_KEY']}"
 created = SESSION.post(
     f"{BASE}/tasks/llm2-video",
     json={
-        "model": "happywan-480p-gl",
+        "model": "happywan-720p-ref-gl",
         "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上",
         "seconds": 4,
     },
@@ -284,7 +284,7 @@ print("已下载:", artifact["key"], artifact.get("mime_type") or "")
 | --- | --- | --- |
 | 提交入口 | 按请求体中的 `model` 路由到声明 `openai_video` 的任务插件。 | 按路径中的任务插件 key 提交，`model` 必须属于该插件。 |
 | 任务状态 | 小写：`queued`、`in_progress`、`completed`、`failed`。 | 大写：`SUBMITTED`、`QUEUED`、`IN_PROGRESS`、`SUCCESS`、`FAILURE`。 |
-| 结果获取 | 完成响应中可能带 `url`、`video_url`（仅官链插件）；否则用 `/v1/videos/{id}/content` 下载。 | 查询接口不返回文件；成功后通过 `artifacts[].content_url` 下载，支持 Range。 |
+| 结果获取 | 完成响应顶层可能带 `url`、`video_url`（仅官链插件）；否则用 `/v1/videos/{id}/content` 下载。 | 查询接口不返回文件；成功后通过 `artifacts[].content_url` 下载，支持 Range。 |
 | 适用场景 | OpenAI 兼容视频客户端、视频生成任务，尤其是需要读取官方直链的官链模型。 | 专用协议未覆盖的插件任务、音频/图片/多文件产物，或需要显式产物列表与分段下载的场景。 |
 
 两条链路底层使用同一套任务记录与任务 ID：一个视频任务也可以用 `GET /v1/tasks/{task_id}` 查看大写状态；若该插件支持产物列表，还能通过产物接口获取 `content_url`。但它们的响应结构与状态命名不同，不要用同一套解析逻辑混用。
