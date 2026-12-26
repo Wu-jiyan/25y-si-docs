@@ -1,0 +1,271 @@
+---
+title: 创建视频
+description: 使用 POST /v1/videos 创建异步视频生成任务：JSON 与 multipart 请求、model、prompt、seconds、size、aspect_ratio、resolution、image、input_reference 等字段的模型差异、响应结构、计费与 curl、Python 示例。
+sidebar:
+  order: 1
+---
+
+`POST https://25y.si/v1/videos`
+
+提交一个异步视频生成任务。成功时返回的是任务对象（包含任务 ID 与初始状态），而不是视频文件；之后通过 [`GET /v1/videos/{task_id}`](/api/video/status/) 轮询状态，完成后用官链或 [`/content`](/api/video/content/) 下载成片。整体流程、状态机、轮询退避与幂等建议见[视频生成异步任务](/guide/video-tasks/)。
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `POST /v1/videos` |
+| 接入地址 | `https://25y.si/v1/videos` |
+| 请求类型 | `application/json`（通用）；部分模型也接受 `multipart/form-data` |
+| 鉴权 | `Authorization: Bearer $SI_API_KEY` |
+| 成功响应 | HTTP 200，OpenAI 风格的视频任务对象，`status` 初始为 `queued`，核心字段为 `id` |
+| 错误响应 | HTTP 4xx/5xx 与 JSON 错误体；常见任务错误包含 `code`、`message`、`data` |
+
+## 鉴权
+
+```text
+Authorization: Bearer $SI_API_KEY
+Content-Type: application/json
+```
+
+Key 需要属于已开放目标视频模型的账号分组。当前公开在售的 `happywan-480p-gl` 位于 `视频` 分组；其它模型的分组要求以[模型列表](/api/models/list-models/)与[模型与分组](/start/models-and-groups/)为准。API Key 的获取与安全使用见[鉴权](/start/authentication/)。
+
+## 模型支持
+
+`model` 必须是当前 Key 分组中可用的视频模型，且上游插件支持 `openai-video`（`/v1/videos`）协议。可用模型与上架状态会变化，请以[模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)和模型页为准。
+
+`/v1/videos` 的请求结构来自网关的视频任务插件，而不是所有模型共享一张固定参数表。不同模型/插件在以下几类字段上差异最大：
+
+- **时长**：`seconds` 是否必填、取值范围、是否必须为整数，各模型不同；
+- **画幅/分辨率**：`size`、`aspect_ratio`、`resolution` 等字段是否支持、是否可选、允许取值；
+- **参考图/首帧**：用 `image`、`input_reference`、`images` 还是其他字段，传 URL 还是上传文件；
+- **模型特有参数**：例如 `metadata`、`seed`、`watermark`、`generate_audio`、`mode` 等，只在部分模型上生效。
+
+调用新模型前，先阅读该模型的说明，或在控制台用最小请求测试。不要假设某个字段对所有模型都有效。
+
+## 请求体（JSON）
+
+推荐先使用 `application/json`，请求头包含 `Content-Type: application/json`。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `model` | string | 是 | 视频模型 ID，例如 `happywan-480p-gl`；须为当前分组已开放且走 `/v1/videos` 的模型。 |
+| `prompt` | string | 通常必填 | 视频内容提示词。多数视频模型要求非空；长度、语言与是否支持负面提示由模型决定。 |
+| `seconds` | number | 视模型而定 | 成片时长（秒）。例如 `happywan-480p-gl` 要求**显式传入 4–45 的整数**，缺失、小数或越界会在提交阶段返回 400；其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由上游决定。部分插件接受 `duration` 作为别名，但统一推荐使用 `seconds`，不要同时依赖两者。 |
+| `size` | string | 否 | 输出尺寸/画幅。仅部分模型支持，可用取值以模型说明为准。 |
+| `aspect_ratio` | string | 否 | 宽高比，例如 `16:9`、`9:16`。仅部分模型支持，且不一定与 `size` 同时生效。 |
+| `resolution` | string | 否 | 输出分辨率档位（如 `480p`、`720p`、`1080p` 等）。仅部分模型支持，允许取值以模型说明为准。 |
+| `image` | string 或对象 | 否 | 参考图/首帧图片。部分模型接受图片 URL，部分接受 Data URL 或 Base64，具体字段类型与用途（首帧、尾帧、参考图）由模型决定。 |
+| `input_reference` | file 或 string | 否 | 参考素材字段。部分模型在 `multipart/form-data` 中接受 `input_reference` 文件上传，也有模型在 JSON 中接受 URL/标识；只有模型支持时才可用。 |
+| `images` | array | 否 | 多张参考图。仅部分模型支持，元素形式以模型说明为准。 |
+| `metadata` | object | 否 | 可选的扩展元数据。JSON 请求中传对象；multipart 请求中按字符串传 JSON 对象。部分模型会从 `metadata` 中读取参考图、分辨率、种子等参数，具体以模型说明为准。 |
+| 其他模型特有字段 | 视模型而定 | 否 | 如 `seed`、`watermark`、`generate_audio`、`prompt_extend`、`mode` 等。只有对应模型/插件支持时才生效；未支持字段可能被忽略或被上游拒绝。 |
+
+:::caution[不要写“万能字段”]
+不存在一组所有视频模型都支持的统一参数集合。例如 `seconds` 在某模型是必填的 4–45 整数，在另一模型只允许固定档位或可省略；`aspect_ratio`、`resolution`、`input_reference` 等也只对部分模型有效。上表列出的是网关与插件常见的字段类别，不代表每个模型都接受它们。请以所选模型当前说明与实际返回的参数错误为准。
+:::
+
+### multipart/form-data
+
+对于支持参考图文件上传的模型，可用 `multipart/form-data` 提交：
+
+- 普通参数放在文本表单字段中（例如 `model`、`prompt`、`seconds`）；
+- 需要上传的图片/文件放在插件约定名称的文件字段中，常见字段为 `input_reference`；
+- 若模型支持 `metadata`，multipart 下需将其作为 **JSON 字符串**传入；
+- `seconds`、`n` 等数值字段在 multipart 中会按字符串提交，插件会进行解析与校验。
+
+```bash title="multipart 示意（字段名与是否支持以模型说明为准）"
+curl https://25y.si/v1/videos \\
+  -H "Authorization: Bearer $SI_API_KEY" \\
+  -F "model=<支持参考图上传的视频模型>" \\
+  -F "prompt=镜头从参考图开始缓慢推近" \\
+  -F "seconds=4" \\
+  -F "input_reference=@first-frame.png"
+```
+
+并非所有插件都接受文件上传：有的模型只接受 URL 形式的参考图，有的要求将参考素材放在 `metadata` 的其他字段中。若模型不支持 multipart 文件字段，请改用 JSON 写法。
+
+## 响应
+
+提交成功时返回 HTTP 200 与任务对象：
+
+```json title="创建响应（示意）"
+{
+  "id": "task_xxx",
+  "object": "video",
+  "model": "happywan-480p-gl",
+  "status": "queued",
+  "progress": 0,
+  "created_at": 1760000000
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 本站生成的任务 ID，形如 `task_xxx`；轮询、下载 `/content` 都使用它。请原样保存，不要解析或自行拼造。 |
+| `object` | string | 固定为 `video`。 |
+| `model` | string | 本次调用使用的模型名。 |
+| `status` | string | 初始状态通常为 `queued`。完整取值与含义见[查询视频](/api/video/status/)。 |
+| `progress` | integer | 进度值，初始为 0；仅用于展示，不要据此判断是否完成。 |
+| `created_at` | integer | 任务创建时间（Unix 秒）。 |
+
+创建响应通常不包含视频 URL、`seconds` 或 `completed_at`。成片需要等任务完成后通过查询接口获取。上游任务 ID 由本站内部保存，不出现在公开响应中，也不需要客户端使用。
+
+## 异步流程与首步之后的调用
+
+```text
+创建任务（POST /v1/videos）→ 保存 id
+→ 轮询 GET /v1/videos/{id}，直到 completed 或 failed
+→ completed 时读取 url/video_url（仅官链模型可能返回），或请求 GET /v1/videos/{id}/content
+```
+
+- **状态**：`queued`、`in_progress` 时继续等待；`completed` 时取成片；`failed` 时停止并查看错误。
+- **轮询建议**：首次约 3 秒后查询，间隔按约 1.5 倍递增，封顶约 15 秒；设置分钟级的总超时；`429` 时遵循 `Retry-After`。
+- **下载**：`happywan-480p-gl` 等 llm2 `-gl` 官链模型完成时可能在响应中提供 `url`/`video_url`，可直接下载；其他模型或没有官链时使用 `/content`。
+- **完整说明**：见[视频生成异步任务](/guide/video-tasks/)、[官链视频说明](/guide/official-video-link/)、[查询视频](/api/video/status/)与[下载视频](/api/video/content/)。
+
+## 计费
+
+视频生成接口的计费方式以模型为单位，常见为**按秒**或**按次**：
+
+- **按秒**：`seconds` 等时长参数决定计费用量。当前 `happywan-480p-gl` 按成片秒数计费，因此必须准确传入 `seconds`；其它模型是否按秒、按哪些维度计费，以模型页与[模型定价数据](/api/models/pricing/)为准。
+- **按次**：每次任务请求按固定价计费；分组强制价或表达式计价等特殊规则以服务端配置为准。
+- **结算流程**：通常在提交阶段按预估用量预扣，任务完成后按实际结果结算差额；任务失败或超时按规则退款。最终费用以账单与实际结算为准。
+- **不写死价格**：各模型单价、分组倍率、在售状态可能随时调整；本页不给出具体金额或倍率，请以[模型定价数据](/api/models/pricing/)、模型页与[模型广场](https://25y.si/pricing)的实时信息为准。
+
+:::caution[重复提交会产生多个任务]
+`POST /v1/videos` 不是幂等接口。请求超时或收到 `5xx` 时，任务可能已经创建；直接重发同一请求会生成新的任务并可能重复计费。请先通过任务 ID 或控制台核对，再决定是否重试；不要对 `400`、`401`、`403` 等确定性错误重试。
+:::
+
+## 示例
+
+### curl
+
+```bash title="curl · 创建 happywan-480p-gl 视频任务"
+export SI_API_KEY="<你的二五云SI API Key>"
+
+curl -sS https://25y.si/v1/videos \\
+  -H "Authorization: Bearer $SI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "happywan-480p-gl",
+    "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
+    "seconds": 4
+  }'
+```
+
+`happywan-480p-gl` 的 `seconds` 必须是 4–45 的整数。上例使用最小字段集合；参考图、画幅等可选参数是否支持及其字段名，以该模型当前说明为准。
+
+### Python
+
+```python title="Python · 创建任务并轮询到完成"
+import os
+import time
+
+import requests
+
+BASE = "https://25y.si/v1"
+API_KEY = os.environ["SI_API_KEY"]
+HEADERS = {"Authorization": f"Bearer {API_KEY}"}
+
+# 1) 创建任务
+resp = requests.post(
+    f"{BASE}/videos",
+    headers={**HEADERS, "Content-Type": "application/json"},
+    json={
+        "model": "happywan-480p-gl",
+        "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
+        "seconds": 4,
+    },
+    timeout=(10, 60),
+)
+resp.raise_for_status()
+task = resp.json()
+task_id = task["id"]
+print("任务已创建:", task_id, task.get("status"))
+
+# 2) 按 1.5 倍退避轮询，直到 completed / failed 或达到客户端总超时
+deadline = time.time() + 30 * 60
+delay = 3
+video = None
+while time.time() < deadline:
+    info = requests.get(
+        f"{BASE}/videos/{task_id}", headers=HEADERS, timeout=(10, 60)
+    ).json()
+    status = info.get("status")
+    print("状态:", status, "进度:", info.get("progress"))
+    if status == "completed":
+        video = info
+        break
+    if status == "failed":
+        error = info.get("error") or {}
+        raise RuntimeError(f"生成失败: {error.get('message') or error}")
+    time.sleep(delay)
+    delay = min(delay * 1.5, 15)
+
+if video is None:
+    raise TimeoutError(f"等待任务 {task_id} 完成超时；请保留任务 ID 稍后到控制台核对")
+
+# 3) 官链优先，/content 兜底（官链只在部分模型/渠道返回）
+official = video.get("url") or video.get("video_url")
+output = "video.mp4"
+saved = False
+if official:
+    with requests.get(official, stream=True, timeout=(10, 120)) as r:
+        if r.ok and not r.headers.get("Content-Type", "").lower().startswith(("application/json", "text/")):
+            with open(output, "wb") as f:
+                for chunk in r.iter_content(chunk_size=1 << 16):
+                    if chunk:
+                        f.write(chunk)
+            saved = True
+if not saved:
+    with requests.get(
+        f"{BASE}/videos/{task_id}/content",
+        headers=HEADERS,
+        stream=True,
+        timeout=(10, 120),
+    ) as r:
+        r.raise_for_status()
+        with open(output, "wb") as f:
+            for chunk in r.iter_content(chunk_size=1 << 16):
+                if chunk:
+                    f.write(chunk)
+print("已保存:", output)
+```
+
+## 错误与注意事项
+
+常见错误：
+
+| HTTP 状态 / 现象 | 常见原因 | 处理建议 |
+| --- | --- | --- |
+| `400`，参数错误 | 缺少 `model` 或 `prompt`；`seconds` 缺失、非整数或超出模型范围；模型不支持所传字段或字段格式不对。 | 根据错误 `message` 修正；先使用模型说明中的最小请求；`happywan-480p-gl` 需传入 4–45 的整数 `seconds`。 |
+| `400`，`plugin_request_invalid` 或插件解码错误 | 模型与插件不匹配、字段类型错误（如 multipart 中 `metadata` 不是合法 JSON 字符串）等。 | 核对模型、字段名与值；参考模型说明或改用 JSON 请求。 |
+| `401` | 未携带、携带了无效或过期的 API Key。 | 检查 `Authorization`；不要原样重试。 |
+| `403` / `404` / 模型不可用 | Key 的分组未开放该模型，或该模型不支持 `/v1/videos`。 | 用 `GET /v1/models` 确认模型可见；检查分组权限与模型页。 |
+| `429` | 触发限流或上游繁忙。 | 读取 `Retry-After`；降低提交频率；不要在高压下并发出大量提交。 |
+| `5xx` / 请求超时 | 网关或上游临时错误，或上游处理超过网关等待时间。 | **任务可能已被受理**；先核对任务是否已创建，不要盲目重发。 |
+| 返回错误 JSON 而非任务对象 | 请求被拒绝或上游返回错误。 | 检查 HTTP 状态与错误体；不要把错误响应当作任务 ID 使用。 |
+
+错误响应示例（任务类错误通常使用如下结构；鉴权等中间件错误可能是 OpenAI 风格的 `{"error": {...}}`）：
+
+```json title="错误响应（示意）"
+{
+  "code": "plugin_request_invalid",
+  "message": "seconds must be an integer between 4 and 45",
+  "data": null
+}
+```
+
+其他注意事项：
+
+- 你只会用到本站返回的 `task_xxx`。上游任务 ID 由网关内部保存，不要把它用于本站接口。
+- `url`/`video_url` 只在官链模型（llm2 `-gl`）完成时可能返回，不是创建响应字段，也不是所有视频模型的通用字段。详见[官链视频说明](/guide/official-video-link/)。
+- 生成可能很慢（数分钟级），客户端应为轮询整体设置分钟级总超时；不要把短超时当成任务失败并立即重新提交。
+
+## 相关链接
+
+- [查询视频](/api/video/status/)：轮询状态、响应字段与官链 `url`/`video_url`。
+- [下载视频](/api/video/content/)：`/content` 代理流、HEAD、Range 与错误码。
+- [视频生成异步任务](/guide/video-tasks/)：整体流程、状态机、退避与计费原则。
+- [官链视频说明](/guide/official-video-link/)：官链模型范围、直接下载与 `/content` 兜底。
+- [官链视频完整示例](/cookbook/video-official-link/)：可直接运行的完整脚本。
+- [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)、[模型与分组](/start/models-and-groups/)：模型、端点、价格与分组权限。
+- [错误响应与限流](/start/errors-and-rate-limits/)：通用错误码与重试建议。

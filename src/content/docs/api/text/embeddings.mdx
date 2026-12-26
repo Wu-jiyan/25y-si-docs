@@ -1,0 +1,237 @@
+---
+title: Embeddings（文本向量）
+description: 使用 POST /v1/embeddings 或旧式 Gemini 兼容路径计算文本向量，包含请求字段、响应结构、渠道差异与 curl、Python OpenAI SDK 示例。
+sidebar:
+  order: 6
+---
+
+`POST https://25y.si/v1/embeddings` 提供 OpenAI 兼容的文本向量接口，输入一段文本或一组文本，返回对应的向量表示，可用于语义检索、聚类、推荐与 RAG 等场景。向量接口是同步 JSON 接口，不支持流式输出。
+
+:::caution[可用范围：按模型与渠道开通]
+Embeddings 不是所有模型的通用能力，也不在 OpenAI Chat、Responses、Claude Messages 或 Gemini 生成协议的互转范围内。只有 **向量模型** 且其所在渠道实现了向量适配时，才能调用本接口。
+
+- 截至本文编写时，站点公开的模型清单以对话与推理模型为主，**未列出专门的向量模型**。如果你的控制台模型列表或 `GET /v1/models` 中没有向量模型，调用 `POST /v1/embeddings` 会因模型不存在、当前分组无可用渠道或模型不支持而失败。
+- 网关在实现上支持多种向量渠道类型，包括 OpenAI 兼容渠道、Gemini 向量模型、Jina、阿里百炼（含部分多模态向量模型）与 SiliconFlow 等；但二五云SI 实际开放哪些模型、哪些分组可用，取决于渠道配置与模型列表。
+- 请以模型列表、分组说明和实际渠道为准，不要使用对话模型名（如 `claude-opus-5`、`gemini-4-neon`、`deepseek-v4.1-flash`）调用本接口。模型列表见 [模型与分组](/start/models-and-groups/) 与 [模型列表接口](/api/models/list-models/)。
+:::
+
+## 端点
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `POST /v1/embeddings` | 推荐入口，OpenAI 兼容请求与响应格式。 |
+| `POST /v1/engines/{model}/embeddings` | 路由表中保留的旧式兼容路径，走 Gemini 协议处理流程，模型名取自路径。新接入请勿使用，详见下文。 |
+| `POST /v1beta/models/{model}:embedContent` | Gemini 原生单条向量接口，见 [Gemini 原生接口](/api/text/gemini/)。 |
+| `POST /v1beta/models/{model}:batchEmbedContents` | Gemini 原生批量向量接口，见 [Gemini 原生接口](/api/text/gemini/)。 |
+
+## 鉴权
+
+`POST /v1/embeddings` 使用 Bearer 鉴权：
+
+```http
+Authorization: Bearer sk-...
+Content-Type: application/json
+```
+
+- 请使用二五云SI 控制台签发的 `sk-...` 密钥，**不要**把上游厂商的 API Key 直接传给本站。
+- 与 `/v1/messages` 不同，本端点不读取 `x-api-key` 或 `x-goog-api-key`，也不读取查询参数 `key`；请使用 `Authorization: Bearer`。
+- Key 所属令牌分组、IP 白名单、模型限制与额度限制同样适用于本接口，详见 [鉴权与密钥](/start/authentication/)。
+
+## 请求字段
+
+请求体为 JSON，字段定义如下：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `model` | string | 是 | 向量模型 ID，必须与模型列表一致。 |
+| `input` | string 或 array | 是 | 待向量化的输入。支持单个字符串或字符串数组；部分多模态向量模型还接受内容块数组，见下文。不能为空。 |
+| `encoding_format` | string | 否 | 向量编码格式，常见值为 `float`（默认，返回浮点数数组）。部分 OpenAI 兼容渠道会将 `base64` 透传给上游；Jina 渠道会忽略该字段；经网关转换的渠道只返回浮点数数组。跨渠道使用时建议省略或显式传 `float`。 |
+| `dimensions` | integer | 否 | 期望输出向量维度。仅部分模型支持；OpenAI 兼容渠道会透传该字段，阿里百炼多模态向量模型会映射为 `parameters.dimension`，Gemini 渠道仅对支持 `outputDimensionality` 的模型生效。模型不支持时可能忽略或报错。 |
+| `user` | string | 否 | 终端用户标识，透传给上游用于滥用监控等用途。 |
+| `seed`、`temperature`、`top_p`、`frequency_penalty`、`presence_penalty` | number | 否 | 扩展参数，透传给部分上游模型；绝大多数向量模型不支持或不建议设置，按需使用。 |
+
+### `input` 的输入形式
+
+**单个字符串**：返回一个向量。
+
+```json
+{
+  "model": "your-embedding-model",
+  "input": "二五云SI 是一个多协议 AI 网关"
+}
+```
+
+**字符串数组**：每个元素对应一个向量，`data[].index` 与输入顺序一致，适合批量向量化。
+
+```json
+{
+  "model": "your-embedding-model",
+  "input": ["二五云SI 文档", "如何接入 API", "向量检索入门"]
+}
+```
+
+**多模态内容块数组**（仅部分多模态向量模型支持）：当输入数组的元素是对象而不是字符串时，网关按 OpenAI Chat 风格的内容块解析。例如：
+
+```json
+{
+  "model": "your-multimodal-embedding-model",
+  "input": [
+    { "type": "text", "text": "一张产品宣传图" },
+    { "type": "image_url", "image_url": { "url": "https://example.com/image.png" } }
+  ]
+}
+```
+
+支持的内容块类型为 `text`（`text` 字段）、`image_url`（`image_url.url`）与 `video_url`（`video_url.url`），是否可用取决于具体模型与渠道。**Gemini 渠道只接受纯文本输入**，传入图片、视频等内容块会返回 400；普通 OpenAI 兼容渠道通常也只接受字符串或字符串数组。
+
+:::caution[不支持 token ID 数组]
+网关的 `input` 解析、token 估算与计费只处理文本（字符串或字符串数组）。请不要传入 token ID 数组（如 `[1234, 5678]`）；网关不会把这些数字按文本计数，可能导致用量与计费异常。需要控制成本时，请传入文本并使用模型自身的上下文与计费规则。
+:::
+
+## 响应结构
+
+成功时返回 HTTP `200`，响应体为 OpenAI 风格的列表对象：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `object` | string | 固定为 `list`。 |
+| `data` | array | 向量结果数组，按输入顺序返回（通常如此，以 `index` 为准）。 |
+| `data[].object` | string | 固定为 `embedding`。 |
+| `data[].index` | integer | 输入在请求数组中的序号，从 `0` 开始。 |
+| `data[].embedding` | array | 向量值数组，通常为浮点数数组；长度由模型与 `dimensions` 决定。使用透传的 `base64` 编码时可能为字符串，视渠道而定。 |
+| `model` | string | 实际使用的模型名，可能受渠道模型映射影响。 |
+| `usage` | object | token 用量统计，常用字段为 `prompt_tokens`（输入 token 数）与 `total_tokens`；经网关转换的渠道可能还会返回 `completion_tokens`、`prompt_tokens_details` 等扩展字段。 |
+
+### 响应示例
+
+以下示例仅示意结构，向量的维度与数值以实际模型输出为准：
+
+```json title="response.json"
+{
+  "object": "list",
+  "data": [
+    {
+      "object": "embedding",
+      "index": 0,
+      "embedding": [0.0132, -0.0075, 0.0218, 0.0041]
+    },
+    {
+      "object": "embedding",
+      "index": 1,
+      "embedding": [-0.0048, 0.0181, 0.0093, -0.0126]
+    }
+  ],
+  "model": "your-embedding-model",
+  "usage": {
+    "prompt_tokens": 14,
+    "total_tokens": 14
+  }
+}
+```
+
+- 不同模型输出的向量维度不同（常见为 768、1024、1536、3072 等）；除非模型支持 `dimensions`，否则不要假设固定维度。
+- 部分渠道在上游未返回 usage 时，网关会依据输入文本估算 token 用量；实际计费以网关结算记录为准。
+- 如果渠道返回了上游原始的错误对象，网关可能将其包装为标准的 `error` 结构并保留 HTTP 状态码。
+
+## 各渠道差异与限制
+
+| 渠道类型 | 请求与响应差异 |
+| --- | --- |
+| OpenAI 兼容渠道（OpenAI、Azure OpenAI 及兼容聚合服务） | 请求字段基本原样透传（`model`、`input`、`encoding_format`、`dimensions`、`user` 等），响应通常直接透传上游 JSON；`encoding_format` 的实际支持取决于上游。 |
+| Gemini 向量模型渠道 | 通过 `/v1/embeddings` 调用时，网关会把输入文本拆成批量请求发往 Gemini 的批量向量接口，并把上游结果转换为 OpenAI 的 `object/data/model/usage` 结构；只接受纯文本，`encoding_format` 不生效，`dimensions` 仅对部分模型生效。 |
+| Jina 渠道 | 请求会转发到上游 `/v1/embeddings`，网关会清空 `encoding_format` 字段；响应按 OpenAI 兼容结构解析与透传。 |
+| 阿里百炼渠道 | 普通文本向量模型按 OpenAI 兼容方式转发；多模态向量模型会把字符串/内容块数组转换为原生多模态向量请求，并把结果转换回 OpenAI 结构。 |
+| SiliconFlow 及其他兼容渠道 | 按 OpenAI 兼容接口透传请求，响应由上游决定；可用模型与字段支持请以对应模型说明为准。 |
+| Claude 渠道、纯对话渠道 | **不支持**该端点；对应渠道适配器会返回「not implemented」或转换失败错误。 |
+
+:::note[模型适配由渠道决定]
+上表描述的是网关源码中的适配能力，不代表二五云SI 已接入或已向所有分组开放这些渠道。请先在模型列表中确认存在可用的向量模型；若没有，说明当前尚未开通向量服务，而不是请求参数写错了。
+:::
+
+### 旧式路径：`POST /v1/engines/{model}/embeddings`
+
+路由表中仍保留 `POST /v1/engines/{model}/embeddings`。该路径属于旧式兼容入口：请求会交给 Gemini 协议处理流程，模型名来自 URL 路径参数而不是 OpenAI 请求体，其请求体结构与响应约定不等同于 `/v1/embeddings`，且受对应 Gemini 渠道实现限制。
+
+- 新接入请使用 `POST /v1/embeddings`；需要 Gemini 原生向量格式时，请使用 `/v1beta/models/{model}:embedContent` 或 `:batchEmbedContents`。
+- 该旧式路径仅建议用于排查历史兼容问题；它的可用性以实际渠道为准。
+
+## 常见错误与排查
+
+| 状态码 | 常见原因与处理 |
+| --- | --- |
+| `400` | 请求体不是合法 JSON、缺少 `model`、缺少 `input` 或输入为空、`input` 类型不支持（如 token ID 数组）、传给 Gemini 渠道非文本内容块，或上游拒绝了 `dimensions`、批量大小等参数。 |
+| `401` | 未携带 `Authorization: Bearer`，或 Key 无效、过期、被禁用、固定额度耗尽。 |
+| `403` | Key 的 IP 白名单不匹配、无权访问令牌所选分组、用户被封禁、账户余额或订阅额度不足，或 Key 的模型限制不允许该模型。 |
+| `404` | 路径拼写错误、误用了不存在的 OpenAI 兼容 Gemini 路径（如 `/v1beta/openai/embeddings`），或模型不在当前 Key 可用分组 / 当前没有可用渠道（常见 `model_not_found`，状态也可能为 `503`）。 |
+| `429` | 触发请求频率、并发限制，或上游限流。 |
+| `500` / `502` | 模型没有可用渠道、渠道不支持 embeddings、上游服务异常，或输入过长导致上游报错。 |
+
+排查顺序建议：
+
+1. 调用 `GET /v1/models` 或查看控制台模型列表，确认存在当前分组可用的向量模型。
+2. 确认请求头使用 `Authorization: Bearer`，请求体为合法 JSON，`input` 为非空字符串或字符串数组。
+3. 先用单条短文本测试；成功后再增加批量与 `dimensions`、`encoding_format` 等可选参数。
+4. 仍失败时，查看响应体 `error.message` 并根据 [错误与限流](/start/errors-and-rate-limits/) 进一步定位。
+
+## 代码示例
+
+### curl
+
+```bash title="terminal · 文本向量" frame="terminal"
+curl https://25y.si/v1/embeddings \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "your-embedding-model",
+    "input": ["二五云SI 文档", "如何接入 API"],
+    "encoding_format": "float"
+  }'
+```
+
+把 `your-embedding-model` 替换为模型列表中实际可用的向量模型 ID；如果模型列表中没有向量模型，本请求将返回模型不可用或无可用渠道错误。
+
+### Python：OpenAI SDK
+
+OpenAI Python SDK 会自动拼接 `/embeddings`，因此 `base_url` 需要带 `/v1`：
+
+```python title="embeddings.py"
+import os
+from openai import OpenAI
+
+client = OpenAI(
+    api_key=os.environ["SI_API_KEY"],
+    base_url="https://25y.si/v1",  # OpenAI 风格入口需要带 /v1
+)
+
+response = client.embeddings.create(
+    model="your-embedding-model",   # 替换为模型列表中实际可用的向量模型
+    input=["二五云SI 文档", "如何接入 API"],
+)
+
+for item in response.data:
+    print(item.index, len(item.embedding), item.embedding[:3])
+
+print(response.usage)
+```
+
+需要指定维度时，可传入 `dimensions=1024`（前提是该模型支持自定义维度）：
+
+```python
+response = client.embeddings.create(
+    model="your-embedding-model",
+    input="二五云SI 是一个多协议 AI 网关",
+    dimensions=1024,
+)
+```
+
+如果你的环境不能安装 SDK，也可以直接用 `requests` 或 `httpx` 按上面的 curl 结构发送 JSON 请求，鉴权头仍为 `Authorization: Bearer`。
+
+## 相关链接
+
+- [Gemini 原生接口](/api/text/gemini/)：`/v1beta/models/{model}:embedContent` 与 `:batchEmbedContents`。
+- [协议与端点选择](/guide/protocol-compatibility/)：各协议入口与能力边界。
+- [模型列表](/api/models/list-models/)：查询可用模型及 `supported_endpoint_types`。
+- [模型与分组](/start/models-and-groups/)：模型可用分组与渠道说明。
+- [鉴权与密钥](/start/authentication/)：API Key 与请求头规范。
+- [错误与限流](/start/errors-and-rate-limits/)：错误码与限流处理。
+- [定价说明](/api/models/pricing/)：按模型计费与用量说明。

@@ -1,0 +1,324 @@
+---
+title: 多模态输入指南
+description: 在二五云SI 的 OpenAI Chat、Responses、Claude 与 Gemini 接口中传入图片、音频、文件和视频：URL 与 Base64 的选择、协议写法差异、模型支持边界、计费原则与常见失败。
+sidebar:
+  order: 3
+---
+
+二五云SI 支持在同一个文本生成网关中传入图片、音频、文件和视频等非文本内容。不同协议对这些内容的字段定义并不相同：OpenAI Chat Completions 用 `messages[].content` 中的内容片段，Responses 用 `input` 中的输入项，Claude Messages 用 `content` 块，Gemini 原生接口用 `parts`。
+
+本页说明四种协议下的常见写法、网关在跨协议转换时的行为，以及体积、计费和排错注意事项。具体某个模型能否接收某种模态，最终取决于模型本身和所选渠道上游。
+
+## 先确认模型支持哪些模态
+
+接口协议只规定“怎么写”，不保证“模型能看懂”。例如同为 `/v1/chat/completions`，纯文本模型收到图片会被上游拒绝或忽略，而支持视觉、音频或视频的模型才能处理对应片段。
+
+选型时优先查看以下位置：
+
+- [模型定价数据](/api/models/pricing/) 中的 `input_modalities` 与 `output_modalities`（如返回）：`text`、`image`、`audio`、`file`、`video` 等；部分模型可能未标注，此时以模型页或实际测试为准。
+- [模型列表](/api/models/list-models/)：确认当前 API Key 所属分组已开放该模型；模型的调用权限见[模型与分组](/start/models-and-groups/)。
+- 模型页或[模型广场](https://25y.si/pricing)：查看说明中的输入限制、文件大小与页数上限。
+
+| 输入类型 | OpenAI Chat | OpenAI Responses | Claude Messages | Gemini 原生 |
+| --- | --- | --- | --- | --- |
+| 图片 | `image_url` | `input_image` | `image` 块 | `inlineData` 或 `fileData` |
+| 音频 | `input_audio` | `input_audio` | 不支持音频块 | `inlineData`（`audio/*`） |
+| 文件 / PDF | `file` | `input_file` | `document` 块 | `inlineData` 或 `fileData` |
+| 视频 | `video_url`（仅部分渠道） | `input_video`（仅部分渠道） | 不支持视频块 | `inlineData`（`video/*`）或 `fileData` |
+
+:::caution[跨协议转换不会补全模态]
+当请求经过协议转换（例如用 OpenAI Chat 格式调用 Claude 或 Gemini 渠道）时，网关会转换目标协议能承载的常见片段；目标协议不支持的片段会被忽略或导致上游报错，不会自动改写成另一种模态。例如 Claude Messages 没有音频、视频内容块，含 `input_audio` 或视频片段的请求不应路由到 Claude 渠道。需要音频或视频理解时，请直接选择明确声明支持该模态的模型。
+:::
+
+## 图片：URL 与 Base64 数据 URL
+
+图片输入以 OpenAI Chat 的 `image_url` 片段最常见。`image_url` 推荐写成对象，`url` 可以是公网地址，也可以是 Base64 数据 URL（Data URL）：
+
+```json title="OpenAI Chat · 图片片段"
+{
+  "type": "image_url",
+  "image_url": {
+    "url": "https://example.com/chart.png",
+    "detail": "auto"
+  }
+}
+```
+
+网关同时兼容旧式的字符串写法 `"image_url": "https://..."`，但新客户端应使用对象写法。
+
+- **`detail`**：可选，常见取值为 `auto`、`low`、`high`，部分较新模型还支持 `original`。并非所有模型都识别该字段；它通常会影响视觉 token 的估算与计费，具体由模型与上游决定。需要辨认小字、表格或图表时，不要使用 `low`。
+- **URL 形式**：请求体小、便于传多张图或大图。URL 必须能被模型服务商直接访问；如果请求发生协议转换（例如转为 Claude 或 Gemini 格式），网关会先下载图片再内嵌，此时 URL 需要能被网关服务器访问。带登录态、需要鉴权的地址、内网地址、一次性签名链接（下载前已过期）通常不可用。
+- **Data URL 形式**：图片内容随请求体一起发送，不依赖外部链接，适合本地文件、私有素材和小图。格式为 `data:image/<格式>;base64,<Base64 数据>`，例如：
+
+  ```text
+  data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ...
+  ```
+
+  数据 URL 前缀必须带 `data:image/...;base64,`；直接放裸 Base64 字符串不是合法的 `image_url`。Base64 会让体积增加约三分之一，并且计入请求体大小上限。
+
+可将本地图片编码为 Data URL 后发送：
+
+```python title="Python · 将本地图片编码为 Data URL"
+import base64
+import requests
+
+with open("chart.png", "rb") as f:
+    image_b64 = base64.b64encode(f.read()).decode("ascii")
+
+resp = requests.post(
+    "https://25y.si/v1/chat/completions",
+    headers={"Authorization": "Bearer <二五云SI API Key>"},
+    json={
+        "model": "<支持图片输入的模型>",
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "读取这张图表，概括主要趋势。"},
+                {"type": "image_url", "image_url": {
+                    "url": f"data:image/png;base64,{image_b64}",
+                    "detail": "high",
+                }},
+            ],
+        }],
+    },
+    timeout=120,
+)
+resp.raise_for_status()
+```
+
+多张图片按片段顺序提供。建议在每张图前用文字注明图片序号或用途（例如“第一张是正面，第二张是背面”），避免模型混淆。图片的 MIME 类型必须与实际字节一致；不同渠道支持的图片格式不同，Claude 渠道仅接受 JPEG、PNG、GIF、WebP 图片，Gemini 渠道有自身的 MIME 白名单，其他渠道以模型为准。
+
+## 音频输入
+
+OpenAI Chat 的音频片段类型是 `input_audio`，与图片完全不同：`data` 为**裸 Base64**（不要加 `data:audio/...;base64,` 前缀），`format` 写不带 `audio/` 的格式名，例如 `wav`、`mp3`：
+
+```json title="OpenAI Chat · 音频片段"
+{
+  "type": "input_audio",
+  "input_audio": {
+    "data": "<裸 Base64 编码的音频数据>",
+    "format": "wav"
+  }
+}
+```
+
+```python title="Python · 发送音频提问"
+import base64
+import requests
+
+with open("clip.wav", "rb") as f:
+    audio_b64 = base64.b64encode(f.read()).decode("ascii")
+
+resp = requests.post(
+    "https://25y.si/v1/chat/completions",
+    headers={"Authorization": "Bearer <二五云SI API Key>"},
+    json={
+        "model": "<支持音频输入的模型>",
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "总结这段录音的要点。"},
+                {"type": "input_audio", "input_audio": {
+                    "data": audio_b64,
+                    "format": "wav",
+                }},
+            ],
+        }],
+    },
+    timeout=180,
+)
+resp.raise_for_status()
+```
+
+Responses 中的 `input_audio` 片段使用相同结构 `{"type":"input_audio","input_audio":{"data":"...","format":"wav"}}`；Claude Messages 没有音频内容块；Gemini 原生请求把音频作为 `inlineData`（`mimeType` 如 `audio/wav`）或 `fileData` 传入。经网关把 OpenAI Chat 请求转换到 Gemini 渠道时，`input_audio` 会按 `format` 转成对应 `audio/<format>` 的 `inlineData`，但前提是目标 Gemini 模型支持音频输入。
+
+:::note[音频理解与语音转写是两件事]
+上面的 `input_audio` 用于让支持音频理解的多模态对话模型“听”音频并回答。若你只需要把语音转成文字，应使用专门的转写接口 `POST /v1/audio/transcriptions`（见[语音转写](/api/audio/transcriptions/)），并选择实际支持该端点的转写模型；反过来，纯转写模型也不应拿来当通用多模态对话模型使用。可用音频模型以模型列表与定价页为准。
+:::
+
+:::caution[DeepSeek OCR、TTS、ASR 不是本页的通用多模态写法]
+DeepSeek 的 `deepseek-ocr`、`deepseek-tts`、`deepseek-asr` 属于独立的专用能力，官方分别提供 `/v1/tools/ocr`、`/v1/tools/tts`、`/v1/tools/asr` 工具接口，并不是在 `chat/completions` 中放一个 `image_url`、`input_audio` 或 `file` 片段即可调用。本站当前未将这些工具作为公开路由开放，请勿用 `/v1/audio/speech`、`/v1/audio/transcriptions` 或通用对话接口去调用这些 DeepSeek 专用模型；相关能力是否开放、以何种形式开放，以模型页与后续文档为准。
+:::
+
+## 文件与 PDF
+
+PDF、文档等文件输入只在部分模型上可用，且与“图片输入”不是同一能力。模型必须明确支持文件/文档输入（例如定价数据或模型页标注 `file`，或模型说明写明支持 PDF），否则可能被拒绝或被忽略。常见写法如下。
+
+**OpenAI Chat**：使用 `file` 片段，`file_data` 为带 MIME 的 Data URL，`filename` 用于让模型或上游识别文件名。
+
+```json title="OpenAI Chat · PDF 文件片段"
+{
+  "type": "file",
+  "file": {
+    "filename": "report.pdf",
+    "file_data": "data:application/pdf;base64,JVBERi0xLjQK..."
+  }
+}
+```
+
+**OpenAI Responses**：使用 `input_file`，可直接给 `file_url`（可公开访问的 URL），也可用 `file_data` 内联：
+
+```json title="OpenAI Responses · 文件输入项"
+{
+  "type": "input_file",
+  "filename": "report.pdf",
+  "file_url": "https://example.com/report.pdf"
+}
+```
+
+**Claude Messages**：使用 `document` 内容块，支持 Base64 或 URL 来源；纯文本文件也可作为文本内容提供：
+
+```json title="Claude Messages · PDF 文档块"
+{
+  "type": "document",
+  "source": {
+    "type": "base64",
+    "media_type": "application/pdf",
+    "data": "<PDF 文件的 Base64 数据>"
+  }
+}
+```
+
+**Gemini 原生**：把 PDF 作为 `inlineData`（`mimeType` 为 `application/pdf`）或通过 `fileData` 引用已上传文件的 URI。
+
+使用文件输入时请注意：
+
+- **不要依赖 `file_id` 上传流程**：网关当前未开放通用的 `/v1/files` 文件上传接口，无法通过本站先上传文件再拿到 `file_id`。请使用内联 `file_data`/Data URL 或可公开访问的 `file_url`；上游文件存储相关的 `file_id` 仅在模型与渠道明确支持且你能从对应上游获得 ID 时才可能使用。
+- **并非所有支持图片的模型都支持 PDF**。扫描型 PDF 可能按页转成图像处理，消耗的输入 token 与页数、分辨率相关；加密或无法解析的 PDF 通常直接失败。
+- **长文档先拆分或抽取文本**更稳妥。单文件体积、页数、总 token 上限由模型决定；文档很长时，先按章节拆页或提取所需文本再发送。
+- 网关在把请求转换到 Claude 或 Gemini 渠道时，会将 PDF 转为对应的 `document` 或 `inlineData`；把 Responses 的文件输入转换为 OpenAI Chat 格式时，文件片段通常只承载 PDF（文本文件会转成文本内容），其他 MIME 类型不会被转换。
+
+## 四种协议的写法对照
+
+下面以“发送一张图片并提问”为例。示例中的模型名是占位符，请替换为当前分组实际支持视觉的模型。
+
+```json title="OpenAI Chat Completions（POST /v1/chat/completions）"
+{
+  "model": "<视觉模型>",
+  "messages": [{
+    "role": "user",
+    "content": [
+      {"type": "text", "text": "这张图片里有什么？"},
+      {"type": "image_url", "image_url": {"url": "https://example.com/a.png"}}
+    ]
+  }]
+}
+```
+
+```json title="OpenAI Responses（POST /v1/responses）"
+{
+  "model": "<视觉模型>",
+  "input": [{
+    "role": "user",
+    "content": [
+      {"type": "input_text", "text": "这张图片里有什么？"},
+      {"type": "input_image", "image_url": "https://example.com/a.png", "detail": "auto"}
+    ]
+  }]
+}
+```
+
+```json title="Claude Messages（POST /v1/messages）"
+{
+  "model": "<Claude 模型>",
+  "max_tokens": 512,
+  "messages": [{
+    "role": "user",
+    "content": [
+      {"type": "text", "text": "这张图片里有什么？"},
+      {
+        "type": "image",
+        "source": {
+          "type": "url",
+          "url": "https://example.com/a.png"
+        }
+      }
+    ]
+  }]
+}
+```
+
+```json title="Gemini 原生（POST /v1beta/models/{model}:generateContent）"
+{
+  "contents": [{
+    "role": "user",
+    "parts": [
+      {"text": "这张图片里有什么？"},
+      {
+        "inlineData": {
+          "mimeType": "image/png",
+          "data": "<图片的 Base64 数据>"
+        }
+      }
+    ]
+  }]
+}
+```
+
+各协议的完整字段见 [Chat Completions](/api/text/chat-completions/)、[Responses](/api/text/responses/)、[Claude Messages](/api/text/messages/) 与 [Gemini 原生接口](/api/text/gemini/)。
+
+### 关于协议转换
+
+网关可以在 OpenAI Chat、Responses、Claude Messages 与 Gemini 原生格式之间进行转换，但转换能力受目标协议限制：
+
+- OpenAI Chat 到 Claude Messages：`image_url`（URL 或 Data URL）与 `file`（PDF）可转为 `image`、`document` 块；音频与视频片段没有对应的 Claude 块，会被忽略并记录转换诊断，不会变成其他模态。
+- OpenAI Chat 到 Gemini：图片、音频、PDF、视频等片段可转为 `inlineData`，MIME 必须落在 Gemini 支持的白名单内（支持 `image/*`、`audio/*`、`video/*` 及 PDF、文本等，具体以 Gemini 官方限制为准）。
+- OpenAI Chat 与 Responses 互转：`image_url` 与 `input_image`、`input_audio`、`file` 与 `input_file` 等会按等价语义转换；`input_image.image_url` 在 Responses 中通常为字符串，Chat 中通常为对象。
+- Claude Messages 与 Gemini 原生请求转为 OpenAI Chat 时，图片、文件、音频等会映射为 OpenAI 风格片段；但若最终上游是纯文本模型，仍会被拒绝或忽略。
+
+跨协议转换可能引入额外步骤（例如为了内嵌而下载 URL 图片或 PDF），从而增加延迟和请求体积。对模态支持有严格要求时，直接使用模型原生协议与原生渠道通常更可靠。
+
+## 视频输入
+
+视频理解没有 OpenAI 标准字段，各模型的写法不统一，且能接收视频的模型远少于能接收图片的模型：
+
+- **OpenAI Chat**：网关解析 `video_url` 片段，`video_url` 为字符串，例如 `{"type":"video_url","video_url":"https://example.com/clip.mp4"}`（部分渠道，如阿里百炼系列视频理解模型）。
+- **OpenAI Responses**：部分模型支持 `input_video`，`video_url` 可为 URL 字符串或 `{"url":"..."}` 对象；仅在对应模型与渠道支持时可用。
+- **Claude Messages**：没有视频内容块，无法直接传入视频。
+- **Gemini 原生**：支持视频的 Gemini 模型可通过 `inlineData`（如 `mimeType: "video/mp4"`）或 `fileData` 传入视频。
+
+如果所选模型不支持直接视频输入，可采用通用的降级做法：用 `ffmpeg` 按固定间隔抽取关键帧，把视频变成图片序列后按图片输入；同时把音轨单独抽出，用支持音频的模型或[语音转写](/api/audio/transcriptions/)转成文本，再把画面与语音文本一起交给模型分析。抽帧会丢失连续时间信息，抽帧间隔与分辨率需按任务调整。
+
+## 体积限制、Base64 与超时
+
+- **请求体上限**：网关默认允许约 128MB 的请求体（解压后），可通过部署配置调整；超过时通常返回 `413 Payload Too Large` 或相应错误。Base64 编码会使原始数据膨胀约 33%，再叠加 JSON 转义和文本内容后，实际可放入的原始文件明显小于该上限。
+- **大素材优先用 URL 或拆分**：能公开访问的大图、大 PDF 优先用 URL；需要内联时先压缩图片、降低分辨率或只发送必要页数。不要把多张几 MB 的图片和长音频同时塞进同一个请求。
+- **Data URL 前缀与 MIME**：图片 Data URL 必须带 `data:image/...;base64,`；音频 `input_audio.data` 反过来不要带 `data:` 前缀。MIME 必须匹配实际内容，否则可能收到 `400` 或在转换阶段失败。
+- **超时**：多模态请求可能比纯文本请求耗时更长，尤其是包含大文件或需要网关先下载 URL 内容时。请为连接、读取分别设置合理超时，并对 429/5xx 做有上限的退避重试。
+- **URL 抓取限制**：网关在转换阶段抓取外部 URL 时会执行安全校验（例如拒绝内网/回环地址与不合法重定向），并受下载大小限制。需要登录、位于内网、或很快过期的签名 URL 请不要作为输入来源。
+
+## Token 与计费原则
+
+多模态输入会影响输入 token 数量和费用，但不同模型、不同渠道的折算规则不同：
+
+- **图片**：通常按图片分辨率、张数与 `detail` 档位折算为输入 token，或按平台对该模型的定价规则计费。图片越多、分辨率越高，费用通常越高；`low` 档位可能降低 token 数，但会影响识别效果。
+- **音频**：通常按音频时长、采样或编码质量折算，或按模型的自有规则计费。具体能接收的时长、格式与大小由模型决定。
+- **文件 / PDF**：可能按页数、识别出的文本量或图像 token 计费；扫描件通常比纯文本 PDF 消耗更多输入 token。
+- **视频**：可能按帧数、时长或 token 折算，差异很大，以模型说明为准。
+
+实际用量以响应中的 `usage` 字段和账单为准，例如 `prompt_tokens`、`completion_tokens`、`total_tokens` 及可能出现的明细字段。本站不承诺任何固定价格；各模型当前单价、计费模式（按量、按次、按档位）与可用分组请以[模型定价数据](/api/models/pricing/)和[模型广场](https://25y.si/pricing)为准。不要用其他模型的单价推算多模态请求的费用。
+
+## 常见失败与排查
+
+| 现象 / 错误 | 常见原因 | 处理建议 |
+| --- | --- | --- |
+| `400`，提示不支持的模态或内容类型 | 模型只支持文本，或渠道无法承载该片段。 | 核对模型 `input_modalities` 与所选渠道；换用原生支持该模态的模型。 |
+| `400` 或上游报图片无效 | Data URL 缺少 `data:image/...;base64,` 前缀；Base64 不完整；MIME 与实际字节不符；图片损坏。 | 检查编码与 MIME；在不发生转换的渠道可先试用 URL 排查。 |
+| 图片 URL 抓取失败或超时 | 地址需要登录、位于内网、已过期，或上游/网关无法访问。 | 改为可公开访问的稳定 URL，或改用 Data URL。 |
+| `413 Payload Too Large` | Base64 与 JSON 后超过请求体上限。 | 压缩图片、降低分辨率、拆分请求，或改用 URL。 |
+| 音频报格式错误 | `format` 写成了 `audio/wav` 等 MIME；音频实际格式与声明不符；模型不支持该格式。 | `format` 写 `wav`、`mp3` 等扩展名；确认模型支持音频输入与该格式。 |
+| `401` / `403` / 模型不可用 | 未带或带错 API Key；Key 所在分组未开放该模型；渠道不提供该能力。 | 检查鉴权、分组与模型列表，详见[错误响应与限流](/start/errors-and-rate-limits/)。 |
+| 音频或视频发给 Claude 后“没有反应”或被忽略 | Claude Messages 不承载音频、视频块，跨协议转换时这些片段被丢弃。 | 直接调用支持音频/视频的模型，或改用抽帧、转写后以图文形式提供。 |
+| `file_id` 相关报错或无法上传 | 本站未开放通用 `/v1/files` 上传接口。 | 使用内联 `file_data` / Data URL 或可访问的 `file_url`。 |
+| PDF 失败 | PDF 加密、格式损坏、超过模型页数或大小限制；模型不支持 PDF。 | 解密或拆分文档；确认模型支持文件输入；必要时先转文本或逐页图片。 |
+| 模型答非所问或忽略图片 | 图片分辨率过低、`detail` 为 `low`、图片顺序不清，或模型实际未处理该片段。 | 提高清晰度、明确图片序号与问题，必要时换模型或简化内容。 |
+
+## 相关链接
+
+- [Chat Completions](/api/text/chat-completions/)：`messages[].content` 的多模态片段字段。
+- [Responses](/api/text/responses/)：`input_image`、`input_file` 等输入项。
+- [Claude Messages](/api/text/messages/)：`image`、`document` 内容块。
+- [Gemini 原生接口](/api/text/gemini/)：`parts` 与 `inlineData`。
+- [语音转写](/api/audio/transcriptions/)与[语音合成](/api/audio/speech/)：专用语音接口，不是对话多模态片段。
+- [协议兼容性](/guide/protocol-compatibility/)：跨协议字段差异与转换限制。
+- [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)、[模型与分组](/start/models-and-groups/)：确认可用模型、输入模态与计费。

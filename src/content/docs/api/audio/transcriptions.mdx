@@ -1,0 +1,195 @@
+---
+title: 语音转写
+description: 使用 OpenAI 兼容的 POST /v1/audio/transcriptions 将音频转写为文字，支持 JSON、纯文本、SRT、VTT 与 verbose_json 等响应格式。
+sidebar:
+  order: 2
+---
+
+`POST /v1/audio/transcriptions`
+
+上传音频文件并转写为文字。本接口兼容 OpenAI Audio Transcriptions 协议，使用 `multipart/form-data` 提交，由二五云SI 网关转发到当前分组中支持该端点的语音转写模型。
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `POST /v1/audio/transcriptions` |
+| 接入地址 | `https://25y.si/v1/audio/transcriptions` |
+| 请求类型 | `multipart/form-data` |
+| 鉴权 | `Authorization: Bearer $SI_API_KEY`，见[鉴权](/start/authentication/) |
+| 成功响应 | 转录文本或 JSON，取决于 `response_format` |
+| 错误响应 | OpenAI 兼容的错误 JSON |
+
+## 鉴权
+
+所有请求都需要在请求头中携带 `Authorization: Bearer $SI_API_KEY`，用于网关鉴权；请求体使用 `multipart/form-data`，其带 boundary 的 `Content-Type` 由客户端自动生成。API Key 的获取与管理见[鉴权](/start/authentication/)。
+
+## 模型支持
+
+`model` 需要为当前分组已开放、且所选渠道上游支持 `/v1/audio/transcriptions` 的语音转写模型。具体可用的 `model` 以[模型列表](/api/models/list-models/)和[定价页](/api/models/pricing/)为准；不同分组与渠道对转写模型、响应格式的支持可能不同。
+
+下表仅为 OpenAI 兼容协议中的常见命名示例，不代表当前一定可用：
+
+| 模型名（示例） | 说明 |
+| --- | --- |
+| `whisper-1` | OpenAI 兼容转写与翻译的常见模型命名，通常支持多种响应格式 |
+| `gpt-4o-transcribe`、`gpt-4o-mini-transcribe` 等 | 支持的参数与 `response_format` 以模型和渠道说明为准 |
+
+:::caution[DeepSeek 专用 ASR 不在本接口]
+DeepSeek 专用 ASR 不在 `/v1/audio/transcriptions`：其官方入口是独立的 `/v1/tools/asr`，本站当前未接入为公开路由。请勿将 DeepSeek 专用 ASR 模型名用于本接口，应选择模型列表中支持本接口的转写模型。
+:::
+
+## 请求体
+
+使用 `multipart/form-data` 上传。文件字段名必须为 `file`；curl 的 `-F` 会自动生成带 boundary 的 `Content-Type`，不要手动覆盖该请求头。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `file` | file | 是 | 待转写的音频文件。常见格式包括 `mp3`、`mp4`/`m4a`、`mpeg`/`mpga`、`wav`、`webm` 等；支持的格式、大小和时长上限取决于模型与上游。网关取名为 `file` 的第一个文件。 |
+| `model` | string | 是 | 当前分组可用的语音转写模型，见「模型支持」。 |
+| `language` | string | 否 | 音频语言代码（ISO-639-1，例如 `zh`、`en`）。提供后可提升识别效果，省略时由模型检测；仅对支持该参数的模型生效。 |
+| `prompt` | string | 否 | 可选的提示文本，用于引导专有名词、上下文或输出风格；是否生效取决于模型。 |
+| `response_format` | string | 否 | 响应格式，OpenAI 协议默认为 `json`。可选 `json`、`text`、`srt`、`vtt`、`verbose_json`，实际支持范围以模型和上游为准。 |
+| `temperature` | number | 否 | 采样温度，常见范围为 `0` 到 `1`。部分模型不支持或会忽略该参数。 |
+
+:::note[其他表单字段]
+除上述字段外，其他表单文本字段（如字幕时间戳相关参数）也会原样转发给上游，网关不做额外解释或校验；是否生效完全取决于模型与上游。请只使用目标模型支持的表单字段。
+:::
+
+## 响应
+
+网关将上游响应体原样返回，并保留上游的状态码与内容类型。不同 `response_format` 的响应形态如下：
+
+| `response_format` | 响应形态 | 说明 |
+| --- | --- | --- |
+| `json`（默认） | JSON | 包含 `text` 字段；部分上游可能同时返回 `usage` |
+| `text` | 纯文本 | 直接返回转录文本，不是 JSON |
+| `srt` | 纯文本 | SubRip 字幕格式 |
+| `vtt` | 纯文本 | WebVTT 字幕格式 |
+| `verbose_json` | JSON | 除 `text` 外，通常包含 `task`、`language`、`duration` 与可选的 `segments` 等详细字段 |
+
+`json` 响应示例：
+
+```json
+{
+  "text": "你好，欢迎使用二五云SI。"
+}
+```
+
+`verbose_json` 中常见的字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `task` | string | 任务类型；转写通常为 `transcribe` |
+| `language` | string | 识别到的语言 |
+| `duration` | number | 音频时长（秒） |
+| `text` | string | 完整转录文本 |
+| `segments` | array | 分段信息，可选。常见分段字段包括 `id`、`seek`、`start`、`end`、`text`、`tokens`、`temperature`、`avg_logprob`、`compression_ratio`、`no_speech_prob` |
+
+`verbose_json` 响应示例（节选）：
+
+```json
+{
+  "task": "transcribe",
+  "language": "zh",
+  "duration": 6.2,
+  "text": "你好，欢迎使用二五云SI。",
+  "segments": [
+    {
+      "id": 0,
+      "seek": 0,
+      "start": 0.0,
+      "end": 6.2,
+      "text": "你好，欢迎使用二五云SI。",
+      "temperature": 0.0,
+      "avg_logprob": -0.21,
+      "compression_ratio": 1.0,
+      "no_speech_prob": 0.01
+    }
+  ]
+}
+```
+
+:::note[关于 usage]
+部分模型或上游会在 JSON 响应中附带 `usage`（例如输入、输出 token 数或用量明细）。网关原样透传该字段，不改变其结构；是否存在以及字段命名取决于模型与上游。
+:::
+
+## 计费
+
+转写费用按所选模型的计费规则结算，可能依据音频用量或按次计费。具体计费方式、倍率与单价以[定价页](/api/models/pricing/)和实际账单为准。
+
+## 示例
+
+:::caution[示例模型名]
+以下示例使用 `whisper-1` 仅作协议演示，不代表当前分组一定可用。请替换为模型列表中当前分组实际开放的语音转写模型；若模型不可用，接口会返回错误 JSON。
+:::
+
+### curl
+
+```bash title="curl · 上传音频并转写"
+export SI_API_KEY="<你的二五云SI API Key>"
+
+curl https://25y.si/v1/audio/transcriptions \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -F "model=whisper-1" \
+  -F "file=@./meeting.mp3" \
+  -F "language=zh" \
+  -F "response_format=json"
+```
+
+文件路径以 `@` 开头。若需要字幕，可将 `response_format` 改为 `srt`、`vtt` 或 `verbose_json`；若不需要语言提示，移除 `language` 字段即可。
+
+### Python
+
+```python title="python · 上传音频并转写"
+import os
+
+import requests
+
+api_key = os.environ["SI_API_KEY"]
+# 请替换为模型列表中当前分组可用的转写模型；whisper-1 仅为命名示例
+model = os.getenv("STT_MODEL", "whisper-1")
+
+with open("meeting.mp3", "rb") as audio:
+    resp = requests.post(
+        "https://25y.si/v1/audio/transcriptions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        files={"file": ("meeting.mp3", audio, "audio/mpeg")},
+        data={
+            "model": model,
+            "language": "zh",
+            "response_format": "json",
+        },
+        timeout=300,
+    )
+
+resp.raise_for_status()
+print(resp.json()["text"])
+```
+
+当 `response_format` 为 `text`、`srt` 或 `vtt` 时，响应不是 JSON，应使用 `resp.text` 而不是 `resp.json()`。
+
+## 错误与注意事项
+
+| 状态码 | 常见原因 |
+| --- | --- |
+| 400 | 请求校验失败：缺少 `model`、音频格式不支持、字段取值非法、文件为空等 |
+| 401 | API Key 缺失、无效或已过期 |
+| 402 / 403 | 账户额度不足，或当前分组、令牌无权使用该模型 |
+| 404 | 模型不存在，或当前分组、渠道不支持该模型 |
+| 413 | 上传内容超过网关或上游允许的大小限制 |
+| 429 | 超出平台或上游的速率、并发限制 |
+| 5xx | 上游服务异常或超时，或网关处理上传/转发失败（例如缺少 `file` 文件字段、读取上传文件失败）；可先核对请求后重试 |
+
+- 仅支持 `multipart/form-data`，请使用 HTTP 客户端或 SDK 自动设置 boundary，不要手工拼接 boundary。
+- 响应格式取决于 `response_format`。解析前先根据状态码与 `Content-Type` 判断是否为错误 JSON。
+- `language`、`prompt`、`temperature` 并非所有模型都支持；上游报参数错误时，先移除非必需参数，再核对模型对应说明。
+- 对于 `text`、`srt`、`vtt` 响应，请按纯文本读取并保存为对应格式。
+
+## 相关页面
+
+- [语音合成](/api/audio/speech/)
+- [语音翻译](/api/audio/translations/)
+- [鉴权](/start/authentication/)
+- [模型与分组](/start/models-and-groups/)
+- [模型列表](/api/models/list-models/) · [定价](/api/models/pricing/)
+- [错误与限流](/start/errors-and-rate-limits/)
+- [协议兼容性](/guide/protocol-compatibility/)

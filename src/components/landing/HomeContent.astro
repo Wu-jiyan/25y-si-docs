@@ -1,0 +1,208 @@
+---
+import { Code } from '@astrojs/starlight/components';
+import SiIcon from '../SiIcon.astro';
+
+const quickstartCode = [
+  'curl https://25y.si/v1/chat/completions \\',
+  '  -H "Authorization: Bearer $SI_API_KEY" \\',
+  '  -H "Content-Type: application/json" \\',
+  "  -d '{",
+  '    "model": "deepseek-v4.1-flash",',
+  '    "messages": [',
+  '      { "role": "user", "content": "你好，二五云SI" }',
+  '    ]',
+  "  }'",
+].join('\n');
+
+const steps = [
+  {
+    number: '01',
+    title: '创建 API Key',
+    description: '登录控制台创建密钥并妥善保管。所有接口请求均通过 Bearer Token 鉴权。',
+  },
+  {
+    number: '02',
+    title: '使用统一 Base URL',
+    description: '将 SDK 的 <code>base_url</code> 或请求地址指向 <code>https://25y.si/v1</code>。',
+  },
+  {
+    number: '03',
+    title: '发送第一个请求',
+    description: '选择模型并发起调用。右侧示例使用 <code>deepseek-v4.1-flash</code> 完成一次对话。',
+  },
+];
+
+const cards = [
+  {
+    index: '01',
+    icon: 'book',
+    title: '开始使用',
+    description: '了解平台能力，完成密钥配置与第一次 API 调用。',
+    links: [
+      { label: '快速开始', href: '/start/quickstart/' },
+      { label: '接入概览', href: '/start/overview/' },
+      { label: '鉴权与密钥', href: '/start/authentication/' },
+    ],
+  },
+  {
+    index: '02',
+    icon: 'chat',
+    title: '文本生成',
+    description: '对话、推理、嵌入与重排序，覆盖主流文本协议。',
+    links: [
+      { label: 'Chat Completions', href: '/api/text/chat-completions/' },
+      { label: 'Anthropic Messages', href: '/api/text/messages/' },
+      { label: 'Responses API', href: '/api/text/responses/' },
+      { label: '流式输出', href: '/guide/streaming/' },
+    ],
+  },
+  {
+    index: '03',
+    icon: 'media',
+    title: '图像与视频',
+    description: '图像生成与编辑、异步视频任务，以及官链视频相关说明。',
+    links: [
+      { label: '图像生成', href: '/api/image/generations/' },
+      { label: '创建视频任务', href: '/api/video/create/' },
+      { label: '视频任务指南', href: '/guide/video-tasks/' },
+      { label: '官链视频', href: '/guide/official-video-link/' },
+    ],
+  },
+  {
+    index: '04',
+    icon: 'price',
+    title: '模型与价格',
+    description: '查找可用模型、模型分组与计费规则，快速估算调用成本。',
+    links: [
+      { label: '模型与分组', href: '/start/models-and-groups/' },
+      { label: '模型列表', href: '/api/models/list-models/' },
+      { label: '定价说明', href: '/api/models/pricing/' },
+    ],
+  },
+  {
+    index: '05',
+    icon: 'terminal',
+    title: 'SDK 与示例',
+    description: 'Python SDK、客户端接入与常见任务的代码示例。',
+    links: [
+      { label: 'Python SDK', href: '/cookbook/python-sdk/' },
+      { label: 'SDK 与客户端', href: '/guide/sdk-and-clients/' },
+      { label: '工具调用', href: '/guide/tool-calling/' },
+    ],
+  },
+] as const;
+---
+
+<div class="si-home not-content">
+  <section class="si-home-section si-quickstart" aria-labelledby="quickstart-title">
+    <div class="si-section-head">
+      <div>
+        <p class="si-kicker">QUICKSTART</p>
+        <h2 id="quickstart-title">从第一个请求开始</h2>
+      </div>
+      <a class="si-section-link" href="/start/quickstart/">
+        完整快速开始
+        <SiIcon name="arrow-right" size="0.9375rem" />
+      </a>
+    </div>
+
+    <div class="si-quickstart__panel">
+      <ol class="si-steps">
+        {
+          steps.map((step) => (
+            <li class="si-step">
+              <span class="si-step__num">{step.number}</span>
+              <div class="si-step__body">
+                <h3>{step.title}</h3>
+                <p set:html={step.description} />
+              </div>
+            </li>
+          ))
+        }
+      </ol>
+      <div class="si-quickstart__code">
+        <Code
+          code={quickstartCode}
+          lang="bash"
+          title="第一次调用"
+          frame="terminal"
+        />
+      </div>
+    </div>
+
+    <div class="si-quickstart__foot">
+      <p>
+        <SiIcon name="key" size="1rem" />
+        <span>
+          请求头需携带 <code>Authorization: Bearer &lt;API_KEY&gt;</code>
+        </span>
+      </p>
+      <a href="/start/authentication/">
+        查看鉴权说明
+        <SiIcon name="arrow-right" size="0.875rem" />
+      </a>
+    </div>
+  </section>
+
+  <section class="si-home-section si-docs-map" aria-labelledby="docs-map-title">
+    <div class="si-section-head">
+      <div>
+        <p class="si-kicker">DOCUMENTATION</p>
+        <h2 id="docs-map-title">按接入阶段浏览文档</h2>
+      </div>
+      <p class="si-section-note">从鉴权到生产集成，常用入口都在这里。</p>
+    </div>
+
+    <div class="si-card-grid">
+      {
+        cards.map((card) => (
+          <article class:list={['si-card', `si-card--${card.icon}`]}>
+            <div class="si-card__top">
+              <span class="si-card__icon">
+                <SiIcon name={card.icon} size="1.35rem" />
+              </span>
+              <span class="si-card__index">{card.index}</span>
+            </div>
+            <h3>{card.title}</h3>
+            <p class="si-card__desc">{card.description}</p>
+            <ul class="si-card__links">
+              {card.links.map((link) => (
+                <li>
+                  <a href={link.href}>
+                    <span>{link.label}</span>
+                    <SiIcon name="arrow-right" size="0.875rem" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </article>
+        ))
+      }
+    </div>
+  </section>
+
+  <section class="si-home-section si-protocols" aria-labelledby="protocol-title">
+    <div class="si-protocols__card">
+      <div class="si-protocols__copy">
+        <p class="si-kicker">PROTOCOL COMPATIBILITY</p>
+        <h2 id="protocol-title">保留熟悉的调用方式</h2>
+        <p>
+          通过统一 Base URL 与 Bearer 鉴权，按需选择 OpenAI、Claude、Gemini
+          等协议格式发起请求。
+        </p>
+      </div>
+      <div class="si-protocols__side">
+        <div class="si-protocols__chips" aria-label="协议兼容入口">
+          <span class="si-proto-chip"><i class="si-proto-dot si-proto-dot--openai" />OpenAI</span>
+          <span class="si-proto-chip"><i class="si-proto-dot si-proto-dot--claude" />Claude</span>
+          <span class="si-proto-chip"><i class="si-proto-dot si-proto-dot--gemini" />Gemini</span>
+          <span class="si-proto-chip"><i class="si-proto-dot si-proto-dot--muted" />Responses</span>
+        </div>
+        <a class="si-section-link" href="/guide/protocol-compatibility/">
+          协议兼容说明
+          <SiIcon name="arrow-right" size="0.9375rem" />
+        </a>
+      </div>
+    </div>
+  </section>
+</div>

@@ -1,0 +1,29 @@
+---
+import config from 'virtual:starlight/user-config';
+import LanguageSelect from 'virtual:starlight/components/LanguageSelect';
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
+import SiIcon from './SiIcon.astro';
+
+const links = [
+  { label: '主站', href: 'https://25y.si/' },
+  { label: '控制台', href: 'https://25y.si/console' },
+  { label: 'GitHub', href: 'https://github.com/Wu-jiyan/25y-si-docs' },
+];
+---
+
+<div class="si-mobile-footer">
+  <nav class="si-mobile-footer__links" aria-label="快捷入口">
+    {
+      links.map((link) => (
+        <a href={link.href} target="_blank" rel="noopener noreferrer">
+          <span>{link.label}</span>
+          <SiIcon name="arrow-up-right" size="0.8125rem" />
+        </a>
+      ))
+    }
+  </nav>
+  <div class="si-mobile-footer__prefs sl-flex">
+    <ThemeSelect />
+    {config.isMultilingual && <LanguageSelect />}
+  </div>
+</div>

@@ -1,0 +1,187 @@
+---
+import { LinkButton } from '@astrojs/starlight/components';
+import mark from '../assets/brand-mark.svg';
+import SiIcon from './SiIcon.astro';
+
+const { starlightRoute } = Astro.locals;
+const { data } = starlightRoute.entry;
+const { title = data.title, tagline, actions = [] } = data.hero || {};
+const isHome = starlightRoute.entry.id === '' || starlightRoute.entry.id === 'index';
+const isNotFound = starlightRoute.entry.id === '404';
+
+const words = title.trim().split(/\s+/);
+const titleHtml =
+  isHome && words.length > 1
+    ? `${words[0]}<br /><span class="si-hero__title-accent">${words.slice(1).join(' ')}</span>`
+    : title;
+
+const heroActions = isNotFound
+  ? [...actions, { text: '返回文档首页', link: '/', variant: 'primary', icon: 'right-arrow' }]
+  : actions;
+---
+
+{
+  isHome ? (
+    <section class="si-hero" aria-labelledby="_top">
+      <div class="si-hero__inner">
+        <div class="si-hero__copy">
+          <p class="si-eyebrow">
+            <span class="si-eyebrow__dot" />
+            <span>25y.si 开发者文档</span>
+            <span class="si-eyebrow__sep">/</span>
+            <span class="si-eyebrow__en">Developer Docs</span>
+          </p>
+          <h1 id="_top" data-page-title class="si-hero__title" set:html={titleHtml} />
+          {tagline && <p class="si-hero__tagline" set:html={tagline} />}
+          <div class="si-hero__actions">
+            {heroActions.map(
+              ({
+                attrs: { class: className, ...attrs } = {},
+                icon,
+                link: href,
+                text,
+                variant = 'primary',
+              }) => (
+                <LinkButton
+                  href={href}
+                  {variant}
+                  icon={icon?.name}
+                  iconPlacement={variant === 'primary' ? 'end' : 'start'}
+                  class:list={['si-hero__action', className]}
+                  {...attrs}
+                >
+                  {text}
+                  {icon?.html && <Fragment set:html={icon.html} />}
+                </LinkButton>
+              ),
+            )}
+          </div>
+          <ul class="si-hero__facts" aria-label="接入特性">
+            <li>
+              <SiIcon name="check" size="0.9375rem" strokeWidth={2.2} />
+              OpenAI SDK 兼容
+            </li>
+            <li>
+              <SiIcon name="check" size="0.9375rem" strokeWidth={2.2} />
+              统一鉴权
+            </li>
+            <li>
+              <SiIcon name="check" size="0.9375rem" strokeWidth={2.2} />
+              流式输出
+            </li>
+          </ul>
+        </div>
+
+        <div class="si-flow" aria-hidden="true">
+          <div class="si-flow__halo" />
+          <div class="si-flow__panel">
+            <div class="si-flow__bar">
+              <span class="si-flow__dots"><i /><i /><i /></span>
+              <span class="si-flow__bar-title">ONE ENDPOINT · 多协议接入</span>
+            </div>
+            <div class="si-flow__content">
+              <div class="si-flow__protocols">
+                <span class="si-flow__chip">
+                  <i class="si-flow__chip-dot si-flow__chip-dot--openai" />
+                  OpenAI
+                </span>
+                <span class="si-flow__chip">
+                  <i class="si-flow__chip-dot si-flow__chip-dot--claude" />
+                  Claude
+                </span>
+                <span class="si-flow__chip">
+                  <i class="si-flow__chip-dot si-flow__chip-dot--gemini" />
+                  Gemini
+                </span>
+              </div>
+
+              <svg class="si-flow__wires" viewBox="0 0 360 40" preserveAspectRatio="none">
+                <path d="M60 0 C60 24 180 17 180 40" />
+                <path d="M180 0 V40" />
+                <path d="M300 0 C300 24 180 17 180 40" />
+              </svg>
+
+              <div class="si-flow__endpoint">
+                <span class="si-flow__endpoint-icon">
+                  <img src={mark.src} alt="" width="24" height="24" />
+                </span>
+                <span class="si-flow__endpoint-text">
+                  <span class="si-flow__endpoint-label">统一接入点</span>
+                  <code>https://25y.si/v1</code>
+                </span>
+                <span class="si-flow__endpoint-badge">Bearer</span>
+              </div>
+
+              <svg class="si-flow__wires" viewBox="0 0 360 40" preserveAspectRatio="none">
+                <path d="M180 0 C180 23 45 17 45 40" />
+                <path d="M180 0 C180 25 135 21 135 40" />
+                <path d="M180 0 C180 25 225 21 225 40" />
+                <path d="M180 0 C180 23 315 17 315 40" />
+              </svg>
+
+              <div class="si-flow__outputs">
+                <span>
+                  <SiIcon name="chat" size="1rem" />
+                  文本
+                </span>
+                <span>
+                  <SiIcon name="media" size="1rem" />
+                  图像
+                </span>
+                <span>
+                  <SiIcon name="wave" size="1rem" />
+                  音频
+                </span>
+                <span>
+                  <SiIcon name="play" size="1rem" />
+                  视频
+                </span>
+              </div>
+
+              <div class="si-flow__note">
+                <i />
+                官链视频 · 流式响应 · 多模态能力
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  ) : (
+    <section class="si-hero si-hero--simple" aria-labelledby="_top">
+      <div class="si-hero__simple-inner">
+        <p class="si-eyebrow">
+          <span class="si-eyebrow__dot" />
+          <span>25y.si 开发者文档</span>
+        </p>
+        <h1 id="_top" data-page-title class="si-hero__title" set:html={title} />
+        {tagline && <p class="si-hero__tagline" set:html={tagline} />}
+        {heroActions.length > 0 && (
+          <div class="si-hero__actions">
+            {heroActions.map(
+              ({
+                attrs: { class: className, ...attrs } = {},
+                icon,
+                link: href,
+                text,
+                variant = 'primary',
+              }) => (
+                <LinkButton
+                  href={href}
+                  {variant}
+                  icon={icon?.name}
+                  iconPlacement={variant === 'primary' ? 'end' : 'start'}
+                  class:list={['si-hero__action', className]}
+                  {...attrs}
+                >
+                  {text}
+                  {icon?.html && <Fragment set:html={icon.html} />}
+                </LinkButton>
+              ),
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}

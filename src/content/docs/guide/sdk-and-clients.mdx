@@ -1,0 +1,222 @@
+---
+title: SDK 与客户端
+description: 用 OpenAI Python/Node SDK、curl、Responses API 以及 Claude/Anthropic 客户端接入二五云SI 的配置与注意事项。
+sidebar:
+  order: 5
+---
+
+二五云SI 兼容 OpenAI 接口，大多数 OpenAI SDK 和客户端只需要改 `base_url`（Node 中为 `baseURL`）和 API Key。Claude 与 Gemini 原生客户端则走各自的协议入口，根地址的写法与 OpenAI 兼容地址不同，配置前先看清下表。
+
+| 客户端/协议 | 地址怎么写 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| OpenAI SDK / OpenAI 兼容客户端 | `https://25y.si/v1`（备用 `https://ai.idcidiot.com/v1`） | `Authorization: Bearer sk-...` | 本文主路径；SDK 会在 `/v1` 后拼接 `/chat/completions`、`/responses` 等路径。 |
+| Claude Code / Anthropic Messages | `https://25y.si`（**不要带 `/v1`**） | `ANTHROPIC_AUTH_TOKEN`（Bearer）或 `ANTHROPIC_API_KEY`（`x-api-key`），只选一种 | 客户端自己会请求 `/v1/messages`。写成 `https://25y.si/v1` 会变成 `/v1/v1/messages`，导致 404。 |
+| Gemini 原生客户端 | 指向 `https://25y.si` 的 Gemini 原生入口 | `x-goog-api-key` 或 `?key=` | 请求 `/v1beta/models/{model}:generateContent` 等原生路径；客户端必须支持自定义 API 根地址。详见 [Gemini 原生协议](/api/text/gemini/)。 |
+
+所有推理请求都要先有一把可调用目标模型的 API Key；模型必须在 Key 所属分组上架。创建 Key、选择分组与 401/403 排查见[鉴权与 API Key](/start/authentication/)、[模型与分组](/start/models-and-groups/)。
+
+## OpenAI Python SDK
+
+安装 SDK：
+
+```bash
+pip install -U openai
+```
+
+创建客户端并调用 Chat Completions（非流式）：
+
+```python title="python · Chat Completions"
+import os
+
+from openai import OpenAI
+
+client = OpenAI(
+    api_key=os.environ["SI_API_KEY"],
+    base_url="https://25y.si/v1",
+    timeout=60.0,
+    max_retries=2,
+)
+
+resp = client.chat.completions.create(
+    model="deepseek-v4.1-flash-1214",  # 示例，替换为 /v1/models 中可用的模型
+    messages=[
+        {"role": "system", "content": "回答简洁，直接给结论。"},
+        {"role": "user", "content": "用一句话解释什么是 API 网关。"},
+    ],
+    max_tokens=256,
+)
+
+print(resp.choices[0].message.content)
+print(resp.usage)
+```
+
+`base_url` 填到 `/v1` 为止。不要写成 `https://25y.si/v1/chat/completions`，否则 SDK 会拼出重复路径。也可以把地址放进环境变量，但 `api_key` 必须来自可信配置，不要写死在代码里。
+
+## OpenAI Node SDK
+
+```bash
+npm install openai
+```
+
+```javascript title="node · Chat Completions"
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  apiKey: process.env.SI_API_KEY,
+  baseURL: "https://25y.si/v1",
+});
+
+const resp = await client.chat.completions.create({
+  model: "deepseek-v4.1-flash-1214", // 示例，替换为 /v1/models 中可用的模型
+  messages: [
+    { role: "system", content: "回答简洁，直接给结论。" },
+    { role: "user", content: "用一句话解释什么是 API 网关。" },
+  ],
+  max_tokens: 256,
+});
+
+console.log(resp.choices[0].message.content);
+```
+
+示例使用 ESM 语法；项目若使用 CommonJS，请按所用 SDK 版本调整导入方式。Node.js 需要支持 `await` 的现代版本（或包在 `async` 函数中）。
+
+## 流式输出
+
+流式请求设置 `stream: true`。流式降低的是首字延迟，不是总耗时；流开始后不要自动重发。更完整的流式事件说明见[流式响应](/guide/streaming/)。
+
+### Python 流式
+
+```python title="python · 流式 Chat Completions"
+stream = client.chat.completions.create(
+    model="deepseek-v4.1-flash-1214",  # 示例模型
+    messages=[{"role": "user", "content": "写一段 20 行的 Python 重试装饰器。"}],
+    stream=True,
+    stream_options={"include_usage": True},
+)
+
+for chunk in stream:
+    if chunk.choices and chunk.choices[0].delta.content:
+        print(chunk.choices[0].delta.content, end="", flush=True)
+    if getattr(chunk, "usage", None):
+        print("\nusage:", chunk.usage)
+```
+
+开启 `stream_options` 后，最后一块的 `choices` 可能是空数组，`usage` 才带统计；循环里先判断 `chunk.choices` 与 `delta.content`，避免 `IndexError` 或打印 `None`。
+
+### Node 流式
+
+```javascript title="node · 流式 Chat Completions"
+const stream = await client.chat.completions.create({
+  model: "deepseek-v4.1-flash-1214", // 示例模型
+  messages: [{ role: "user", content: "写一段 20 行的 Python 重试装饰器。" }],
+  stream: true,
+  stream_options: { include_usage: true },
+});
+
+for await (const chunk of stream) {
+  const text = chunk.choices?.[0]?.delta?.content;
+  if (text) process.stdout.write(text);
+}
+```
+
+### curl 流式
+
+```bash title="curl · 原始 SSE"
+curl -N -sS https://25y.si/v1/chat/completions \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "deepseek-v4.1-flash-1214",
+    "messages": [{"role": "user", "content": "写一句欢迎语。"}],
+    "stream": true
+  }'
+```
+
+`-N` 关闭 curl 的输出缓冲，便于实时看到 SSE；中间代理也需要关闭缓冲，否则客户端看到的仍可能是一整块。
+
+## Responses API
+
+二五云SI 提供 `POST /v1/responses`，OpenAI Responses 风格客户端可以把 `base_url` 指向 `https://25y.si/v1` 后使用。**模型是否支持 Responses、支持哪些参数与事件，取决于模型、渠道与协议转换路径**；请先用 `/v1/models` 确认端点类型，再参考 [Responses API](/api/text/responses/)。
+
+```bash title="curl · Responses API"
+curl -sS https://25y.si/v1/responses \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "deepseek-v4.1-flash-1214",
+    "input": "用一句话解释什么是 API 网关。"
+  }'
+```
+
+使用新版 OpenAI Python SDK（需支持 `client.responses`；旧版请升级或直接用上面的 HTTP 写法）：
+
+```python title="python · Responses API"
+resp = client.responses.create(
+    model="deepseek-v4.1-flash-1214",  # 示例模型
+    input="用一句话解释什么是 API 网关。",
+)
+print(resp.output_text)
+```
+
+Node SDK 同样使用 `client.responses.create`；若所用版本还没有 `responses` 资源，请升级 SDK 或改用 HTTP 请求。流式、工具、结构化输出等具体能力以[Responses API](/api/text/responses/)页面为准。
+
+## Claude 与 Anthropic 客户端
+
+### Claude Code（环境变量）
+
+Claude Code 会请求 Anthropic Messages 协议。把根地址设为站点根域名，而不是 OpenAI 的 `/v1` 地址：
+
+```bash
+export ANTHROPIC_BASE_URL="https://25y.si"
+export ANTHROPIC_AUTH_TOKEN="sk-..."   # 走 Authorization: Bearer；与 ANTHROPIC_API_KEY 只留一个
+export ANTHROPIC_MODEL="claude-sonnet-5"   # 示例，替换为当前 Key 可用的模型
+claude
+```
+
+- 只使用 `ANTHROPIC_AUTH_TOKEN` 或 `ANTHROPIC_API_KEY` 其中一种：前者发送 `Authorization: Bearer`，后者发送 `x-api-key`。不要同时设置两个凭证变量。
+- `ANTHROPIC_BASE_URL` 必须是 `https://25y.si`，不要写成 `https://25y.si/v1`；后者会产生 `/v1/v1/messages` 并返回 404。
+- 模型 ID 必须与 `/v1/models` 或定价页一致，并且在 Key 所属分组可用；Claude Code 的后台小模型变量（如 `ANTHROPIC_SMALL_FAST_MODEL`）也要选同一分组里可用的模型。
+- 不同版本的 Claude Code 环境变量名和行为可能不同；若使用其它 Claude 兼容客户端，请以该客户端文档为准。
+
+### Anthropic Python SDK
+
+站点提供 `POST /v1/messages`。使用 Anthropic Python SDK 时，把 `base_url` 指向站点根地址（SDK 自己会拼接 `/v1/messages`）：
+
+```python title="python · Anthropic Messages"
+import os
+
+from anthropic import Anthropic
+
+client = Anthropic(
+    api_key=os.environ["SI_API_KEY"],
+    base_url="https://25y.si",
+)
+
+resp = client.messages.create(
+    model="claude-sonnet-5",  # 示例，替换为当前可用的模型
+    max_tokens=256,
+    messages=[{"role": "user", "content": "你好，请做一个简短自我介绍。"}],
+)
+print(resp.content[0].text)
+```
+
+:::note[Anthropic 协议支持范围]
+`POST /v1/messages` 已接入；`/v1/messages/count_tokens` 当前未启用。不同模型/渠道对 Anthropic 协议字段、工具调用、视觉输入等能力的支持程度不同，具体以对应接口页与实际响应为准。第三方客户端的具体设置请查阅该客户端文档。
+:::
+
+## Gemini 原生客户端
+
+如果客户端直接使用 Gemini 原生协议，而不是 OpenAI 兼容方式，需要满足两点：
+
+- 客户端支持自定义 API 根地址，并指向 `https://25y.si` 的 Gemini 原生入口；实际请求路径为 `/v1beta/models/{model}:generateContent` 或 `:streamGenerateContent`。
+- 密钥使用 `x-goog-api-key: sk-...`，或在客户端确实只能填 URL 时使用 `?key=sk-...`；也接受与其它接口一致的 `Authorization: Bearer sk-...`。查询参数可能被日志或代理记录，能放请求头就优先放请求头。
+
+不同 Gemini 客户端（官方 SDK、第三方工具）配置根地址的参数名不同，请以客户端文档为准；不要假设所有 Gemini 客户端都支持自定义网关地址。模型和字段支持情况见 [Gemini 原生协议](/api/text/gemini/)。
+
+## 客户端配置注意事项
+
+- **先查模型，再填客户端**：用 `GET /v1/models` 确认 Key 可用的模型 ID，并核对 `supported_endpoint_types` 是否包含客户端要用的协议。
+- **Base URL 不要多写或少写 `/v1`**：OpenAI 兼容客户端写到 `https://25y.si/v1`；Claude Code / Anthropic SDK 写到 `https://25y.si`。两边搞混是 404 的最常见原因。
+- **超时与自动重试**：长文本、推理与流式请求适当增大读取超时；部分 OpenAI SDK 默认会对连接错误、429、5xx 自动重试，可用 `max_retries` 调整。流式请求开始后不要自动重发；视频任务提交等非幂等 POST 建议关闭自动重试或改用显式逻辑，见[错误响应与限流](/start/errors-and-rate-limits/)。
+- **代理与缓冲**：使用反向代理或企业网关抓包时，确认 SSE 没有被缓冲；流式请求需要端到端支持。
+- **密钥只在服务端**：不要把 API Key 注入浏览器、移动端或公开仓库；不要让客户端把本站 Key 带到第三方官链域名。

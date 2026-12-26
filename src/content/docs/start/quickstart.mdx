@@ -1,0 +1,182 @@
+---
+title: 快速开始
+description: 几分钟内完成第一次二五云SI API 调用：创建 API Key、选择分组、用 curl 和 Python 调用对话接口，并跑通一个官链视频任务。
+sidebar:
+  order: 2
+---
+
+本页用最短路径带你完成第一次调用：先在控制台创建 API Key 并选对分组，再用 `curl` 和 Python OpenAI SDK 请求对话接口，最后提交一个官链视频任务并读取返回的官方直链。每一步都可以直接复制执行，把 `sk-...` 和示例模型名换成你自己的值即可。
+
+## 开始前准备
+
+- **推理 Base URL**：`https://25y.si/v1`，备用入口 `https://ai.idcidiot.com/v1`。填到 `/v1` 为止，后面由 SDK 或请求路径拼接具体端点。
+- **控制台**：[https://25y.si/console](https://25y.si/console)，用于创建 API Key、查看余额与用量。
+- **模型与价格**：[https://25y.si/pricing](https://25y.si/pricing)，用于查询某个模型支持哪些分组、是否在售。
+
+## 第 1 步：创建 API Key 并选对分组
+
+1. 登录[控制台](https://25y.si/console)，进入 **API 密钥** 页面，新建一把密钥，名称为便于识别的用途名。
+2. 按你要调用的模型选择分组。**分组是 Key 的属性，不在请求体里传递**；创建后也可以在 Key 上修改。
+   - 普通对话与多模态：选择包含目标模型的分组，例如国模系列模型所在的 `国模 ...` 分组，具体以控制台分组下拉和[定价页](https://25y.si/pricing)为准。
+   - `happywan-480p-gl` 等官链视频模型：选择 `视频` 分组；如果选 `auto`，需要把 `视频` 加入该 Key 的 Auto 分组列表。`auto` 并不自动覆盖所有分组，也不保证包含 `视频`。
+3. 保存形如 `sk-...` 的 API Key。它只应放在环境变量或服务端密钥管理中，不要写进前端代码、提交到代码仓库或贴进公开日志。
+
+:::tip[聊天和视频建议分开建 Key]
+同一个模型通常只在部分分组上架。聊天模型大多在国模、GPT、Claude 等分组，而 `视频` 分组只承载视频模型。为不同任务各建一把 Key，排错和用量统计都会更清楚。
+:::
+
+## 第 2 步：确认当前 Key 可用的模型
+
+先用模型列表确认这把 Key 到底能调用哪些模型：
+
+```bash title="查询当前 Key 的可用模型"
+export SI_API_KEY="sk-..."
+curl -sS https://25y.si/v1/models \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+成功时返回 `data` 数组，每个元素包含模型 `id` 和 `supported_endpoint_types`。后续请求里的 `model` 必须与 `id` 完全一致，大小写、点号和连字符都不能改。详细的字段说明见[模型列表](/api/models/list-models/)。
+
+:::caution[示例模型会过时]
+下文用 `deepseek-v4.1-flash-1214` 作为对话示例模型，用 `happywan-480p-gl` 作为官链视频示例模型。它们只用于演示写法，**不代表当前一定在你的分组可用，也不代表长期在售**。实际调用前请用 `/v1/models` 或[定价页](https://25y.si/pricing)确认。
+:::
+
+## 第 3 步：用 curl 调用对话接口
+
+```bash title="curl · 第一次 Chat Completions 调用"
+curl -sS https://25y.si/v1/chat/completions \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "deepseek-v4.1-flash-1214",
+    "messages": [
+      {"role": "user", "content": "用一句话解释什么是 API 网关。"}
+    ],
+    "max_tokens": 256
+  }'
+```
+
+成功时响应是 OpenAI 兼容结构，正文位于 `choices[0].message.content`。如果返回 `401`，先检查 Key 是否以 `sk-` 开头、前后有没有空格；如果返回 `404` 或 `503` 且错误码是 `model_not_found`，检查模型 ID 以及 Key 的分组是否包含该模型。字段与流式用法见 [Chat Completions](/api/text/chat-completions/)。
+
+## 第 4 步：用 Python OpenAI SDK 调用
+
+安装 OpenAI Python SDK，然后把 `base_url` 指向二五云SI：
+
+```bash
+pip install -U openai
+```
+
+```python title="quickstart.py"
+import os
+
+from openai import OpenAI
+
+client = OpenAI(
+    api_key=os.environ["SI_API_KEY"],
+    base_url="https://25y.si/v1",
+    timeout=60.0,
+    max_retries=2,
+)
+
+resp = client.chat.completions.create(
+    model="deepseek-v4.1-flash-1214",  # 换成 /v1/models 中当前可用的模型
+    messages=[
+        {"role": "system", "content": "回答简洁，直接给结论。"},
+        {"role": "user", "content": "用一句话解释什么是 API 网关。"},
+    ],
+    max_tokens=256,
+)
+
+print(resp.choices[0].message.content)
+print("usage:", resp.usage)
+```
+
+运行：
+
+```bash
+export SI_API_KEY="sk-..."
+python quickstart.py
+```
+
+`base_url` 必须写到 `/v1` 为止，不要写成 `https://25y.si/v1/chat/completions`。更完整的非流式、流式、错误处理与视频示例见[Python SDK 示例](/cookbook/python-sdk/)。
+
+## 第 5 步：视频官链最小示例
+
+视频是异步任务：先 `POST /v1/videos` 创建任务拿到 `id`，再轮询 `GET /v1/videos/{id}`。对于官链渠道的 `-gl` 模型，任务完成后响应顶层会返回 `url` / `video_url`，这就是官方直链；其他视频模型不一定有这两个字段，缺失时改用 `/v1/videos/{id}/content` 下载。
+
+下面示例使用当前公开定价中 `视频` 分组的 `happywan-480p-gl`（llm2 官链模型），`seconds` 必须显式传 4–45 的整数。其他 `-gl` 模型是否走同一流程、字段和时长范围如何，以对应模型说明和实际响应为准。运行前把**视频分组**的 Key 放进 `SI_VIDEO_API_KEY`；它通常和上面聊天用的 Key 不是同一把。
+
+```python title="video_demo.py · 提交、轮询并读取官链"
+import os
+import time
+
+import requests
+
+BASE = "https://25y.si/v1"
+api_key = os.environ.get("SI_VIDEO_API_KEY")
+if not api_key:
+    raise SystemExit("请先设置环境变量 SI_VIDEO_API_KEY（视频分组 Key）")
+HEAD = {"Authorization": f"Bearer {api_key}"}
+
+created = requests.post(
+    f"{BASE}/videos",
+    headers=HEAD,
+    json={
+        "model": "happywan-480p-gl",  # llm2 官链示例模型；以当前可用的 -gl 模型为准
+        "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
+        "seconds": 4,                 # happywan 当前要求 4–45 的整数
+    },
+    timeout=60,
+)
+created.raise_for_status()
+task_id = created.json()["id"]
+print("task_id:", task_id)
+
+for _ in range(120):  # 约 20 分钟上限，可按实际耗时调整
+    resp = requests.get(f"{BASE}/videos/{task_id}", headers=HEAD, timeout=60)
+    resp.raise_for_status()
+    info = resp.json()
+    status = info.get("status")
+    print(status, info.get("progress"))
+
+    if status == "completed":
+        # 仅 llm2 的 -gl 模型/该渠道会在 completed 时返回顶层 url 与 video_url。
+        # 不是所有视频模型的统一字段，缺失时改用 /v1/videos/{id}/content。
+        direct_url = info.get("url") or info.get("video_url")
+        if direct_url:
+            print("official url:", direct_url)
+        else:
+            print("no official url; fallback: GET /v1/videos/{id}/content")
+        break
+    if status == "failed":
+        raise RuntimeError(info.get("error") or info)
+
+    time.sleep(10)  # 实际脚本建议从 3–5 秒起步，逐次退避到 15–30 秒
+else:
+    raise TimeoutError("polling timeout; check the task later")
+
+# 下载官链时不要向第三方域名发送本站的 Authorization 头。
+# 官链可能带时效签名，拿到后尽快转存；完整示例见 /cookbook/video-official-link/。
+```
+
+运行前设置视频分组的 Key：`export SI_VIDEO_API_KEY="sk-..."`，再执行 `python video_demo.py`。
+
+完整字段、下载与兜底写法见[官链视频完整示例](/cookbook/video-official-link/)；视频接口的通用流程见[视频任务指南](/guide/video-tasks/)与[官链视频指南](/guide/official-video-link/)。
+
+## 常见问题与下一步
+
+| 现象 | 优先检查 |
+| --- | --- |
+| `401` | Key 是否完整、是否启用、是否过期、Key 额度是否耗尽；`Authorization` 头是否带 `Bearer ` 前缀。 |
+| `403` | 分组是否对该 Key 开放、出口 IP 是否在 Key 的白名单内、Key 是否启用了模型限制、账户余额是否足够。 |
+| `404` / `503 model_not_found` | 路径是否正确、模型 ID 是否拼对、该模型是否在 Key 的分组上架。先用 `/v1/models` 核对。 |
+| `429` | 请求数或并发达到限制，按退避重试；不要同时猛加并发。 |
+| `400` | 请求体字段或参数不合法，按错误 `message` 修改，不要原样重试。 |
+
+建议按顺序继续阅读：
+
+1. [鉴权与 API Key](/start/authentication/)：把 Key、面板登录和 PAT 分清楚。
+2. [模型与分组](/start/models-and-groups/)：查清某个模型该用哪把 Key。
+3. [错误响应与限流](/start/errors-and-rate-limits/)：状态码、错误体、重试与幂等边界。
+4. [SDK 与客户端](/guide/sdk-and-clients/)：OpenAI SDK、curl、Responses API 与 Claude/Gemini 客户端。
+5. [Python SDK 示例](/cookbook/python-sdk/)：可直接运行的非流式、流式与视频脚本。

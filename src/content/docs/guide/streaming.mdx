@@ -1,0 +1,442 @@
+---
+title: 流式响应
+description: 二五云SI 文本接口的流式响应通用说明：Chat Completions 的 SSE 数据块、Responses 的事件流，以及错误处理、超时、代理缓冲与客户端断连注意事项。
+sidebar:
+  order: 1
+---
+
+## 概述
+
+流式响应（Streaming）让模型在生成过程中逐步返回结果，而不是等全部内容生成完毕后再一次性返回。二五云SI 的文本接口沿用 Server-Sent Events（SSE）标准传输流式数据：HTTP 响应保持打开，服务端持续写入事件，客户端边接收边处理。
+
+支持流式的文本端点：
+
+| 端点 | 开启方式 | 流式格式 | 结束标志 |
+| --- | --- | --- | --- |
+| `POST /v1/chat/completions` | `"stream": true` | `data: {...}` 数据块 | `data: [DONE]` |
+| `POST /v1/responses` | `"stream": true` | `event: <类型>` 加 `data: {...}` 事件 | `response.completed`、`response.incomplete` 或 `response.failed` 事件 |
+| `POST /v1/completions`（Legacy） | `"stream": true` | `data: {...}` 数据块，文本在 `choices[].text` | `data: [DONE]` |
+
+:::caution[并非所有端点都支持流式]
+本页只讨论文本生成接口。平台中的其他端点（例如嵌入、重排、模型列表、独立检索工具等）一般没有流式模式；语音合成、图像生成、视频生成等端点的返回形态不同，是否支持流式以各自 API 文档为准。即使同一端点，具体模型或上游也可能不支持流式：此时可能直接返回 `400`，或在流开始前返回错误。
+:::
+
+流式的核心价值是降低首字延迟、支持打字机式展示与提前处理中间结果（如工具调用参数）。代价是解析更复杂、错误可能发生在 HTTP 成功之后、部分代理或客户端会缓冲数据导致“看起来不是流式”。
+
+## 开启流式
+
+在 JSON 请求体中传 `"stream": true` 即可。可选的 `Accept: text/event-stream` 用于表明客户端期望事件流，但真正决定返回形态的是 `stream` 字段。
+
+```bash title="curl · 开启流式"
+curl -N https://25y.si/v1/chat/completions \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: text/event-stream" \
+  -d '{
+    "model": "deepseek-v4-pro",
+    "stream": true,
+    "messages": [{"role": "user", "content": "从 1 数到 10，只输出数字，用空格分隔。"}]
+  }'
+```
+
+- `-N`（或 `--no-buffer`）让 curl 不缓冲输出，便于实时看到数据块。
+- 不要加 `-i`/`-v` 之外的全局缓冲参数；若使用 HTTP 客户端库，务必开启流式读取（Python `requests` 的 `stream=True`、Go 的逐行读取、浏览器 `fetch` 后读取 `response.body` 流等）。
+- 不要把响应体一次性 `resp.json()` 或 `resp.text()` 后再处理，这会在服务端生成结束后才返回，失去流式意义。
+
+```python title="Python · 请求侧关键参数（requests）"
+import os
+
+import requests
+
+resp = requests.post(
+    "https://25y.si/v1/chat/completions",
+    headers={
+        "Authorization": f"Bearer {os.environ['SI_API_KEY']}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+    },
+    json={
+        "model": "deepseek-v4-pro",
+        "stream": True,
+        "messages": [{"role": "user", "content": "从 1 数到 10，只输出数字，用空格分隔。"}],
+    },
+    stream=True,          # 关键：不一次性读取响应体
+    timeout=(10, 300),    # 连接超时 10s，读超时 300s
+)
+if resp.status_code != 200:
+    raise RuntimeError(f"HTTP {resp.status_code}: {resp.text}")
+```
+
+使用官方 OpenAI SDK 时，同样是设置 `stream=True`，然后遍历流对象：
+
+```python title="Python · OpenAI SDK 流式调用（示意）"
+import os
+
+from openai import OpenAI
+
+client = OpenAI(
+    api_key=os.environ["SI_API_KEY"],
+    base_url="https://25y.si/v1",
+)
+stream = client.chat.completions.create(
+    model="deepseek-v4-pro",
+    stream=True,
+    stream_options={"include_usage": True},
+    messages=[{"role": "user", "content": "从 1 数到 10，只输出数字，用空格分隔。"}],
+)
+for chunk in stream:
+    if chunk.usage:
+        print("usage:", chunk.usage)
+    if chunk.choices and chunk.choices[0].delta.content:
+        print(chunk.choices[0].delta.content, end="", flush=True)
+```
+
+## SSE 基础格式
+
+流式响应头为 `Content-Type: text/event-stream`，通常还包含 `Cache-Control: no-cache`、`Connection: keep-alive`、`X-Accel-Buffering: no` 等。平台在写出每个事件后会立即 flush，尽量保证实时到达。
+
+SSE 文本由多行组成：
+
+- `data: ...`：数据行。同一事件可以有多行 `data:`，按 SSE 规范应以换行拼接；本平台每个事件的 JSON 通常位于单行 `data:` 内。
+- `event: ...`：事件类型行（Responses API 与 Claude 等使用；Chat Completions 没有）。
+- `: ...`：以冒号开头的注释行，例如心跳 `: PING`；客户端应忽略。
+- 空行：表示一个事件结束。解析时按“空行分帧”，不要假设一次 TCP 读取或一次 `iter_lines` 调用正好对应一个完整事件。
+
+:::caution[注意行尾与空行]
+不要把 `data:` 后的空格当作数据的一部分；通常写法是 `data: ` 后紧跟 JSON。不同上游可能不带空格，因此解析时应剥离 `data:` 前缀并 `.strip()`。对于以 `:` 开头的行与 `event:`、`id:`、`retry:` 等其他字段，按 SSE 规范忽略或单独处理。
+:::
+
+## Chat Completions 流式
+
+### 数据块结构
+
+Chat Completions 的每个事件是 `data:` 后跟一个 JSON，JSON 的 `object` 通常为 `chat.completion.chunk`：
+
+```text
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[{"index":0,"delta":{"content":"SSE "},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[{"index":0,"delta":{"content":"是一种服务端推送技术。"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[],"usage":{"prompt_tokens":26,"completion_tokens":14,"total_tokens":40}}
+
+data: [DONE]
+```
+
+需要关注的 `delta` 字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `role` | 通常只在第一个内容块出现，值为 `assistant`。 |
+| `content` | 可见文本增量。把各块拼接即得到最终文本。 |
+| `reasoning_content` | 部分推理模型的思考内容增量；不在所有模型上出现，展示与回传策略由业务决定。 |
+| `tool_calls` | 工具调用增量数组。每个元素带 `index`；首个分片通常含 `id`、`type`、`function.name`，后续分片以 `function.arguments` 片段为主。需要按 `index` 聚合后拼接参数字符串。 |
+| `finish_reason` | 在最后的内容块给出：`stop`、`length`、`tool_calls`、`content_filter` 等。流中出现非空值表示该候选生成结束。 |
+
+### usage 汇总
+
+- 平台默认在流式响应中提供 usage 汇总。若上游未返回 usage，平台会在结束前补发一个 `choices` 为空数组的 usage 数据块（估算值或统计值）。
+- 如果不需要 usage，可在请求中传入 `"stream_options": {"include_usage": false}`；是否完全省略取决于上游与渠道行为，建议客户端始终允许 `choices` 为空数组的数据块。
+- 部分上游把 usage 附在最后一个带 `finish_reason` 的块中，而不是单独的 usage 块。因此判断 usage 时应检查数据块是否有 `usage` 字段，不要依赖固定位置。
+
+### 完整的 Python 解析示例
+
+```python title="Python · Chat Completions 流式解析（requests）"
+import json
+import os
+
+import requests
+
+resp = requests.post(
+    "https://25y.si/v1/chat/completions",
+    headers={
+        "Authorization": f"Bearer {os.environ['SI_API_KEY']}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+    },
+    json={
+        "model": "deepseek-v4-pro",
+        "stream": True,
+        "messages": [{"role": "user", "content": "从 1 数到 10，只输出数字，用空格分隔。"}],
+    },
+    stream=True,
+    timeout=(10, 300),
+)
+if resp.status_code != 200:
+    raise RuntimeError(f"HTTP {resp.status_code}: {resp.text}")
+
+content_parts = []
+reasoning_parts = []
+usage = None
+saw_done = False
+saw_finish = False
+tool_calls = {}  # index -> {"id": ..., "name": ..., "arguments": ...}
+
+for line in resp.iter_lines(decode_unicode=True):
+    if line is None:
+        continue
+    line = line.strip()
+    if not line or line.startswith(":"):
+        continue
+    if line.startswith("event:"):
+        continue
+    if not line.startswith("data:"):
+        continue
+    raw = line[len("data:"):].strip()
+    if raw == "[DONE]":
+        saw_done = True
+        break
+    chunk = json.loads(raw)
+    if chunk.get("error"):
+        raise RuntimeError(f"流内错误: {chunk['error']}")
+    if chunk.get("usage"):
+        usage = chunk["usage"]
+    for choice in chunk.get("choices", []):
+        delta = choice.get("delta") or {}
+        if delta.get("content"):
+            content_parts.append(delta["content"])
+            print(delta["content"], end="", flush=True)
+        if delta.get("reasoning_content"):
+            reasoning_parts.append(delta["reasoning_content"])
+        for tc in delta.get("tool_calls") or []:
+            idx = tc.get("index", 0)
+            slot = tool_calls.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+            if tc.get("id"):
+                slot["id"] = tc["id"]
+            fn = tc.get("function") or {}
+            if fn.get("name"):
+                slot["name"] += fn["name"]
+            if fn.get("arguments"):
+                slot["arguments"] += fn["arguments"]
+        if choice.get("finish_reason"):
+            saw_finish = True
+            finish_reason = choice["finish_reason"]
+
+print()
+if not saw_done and not saw_finish:
+    raise RuntimeError("连接在结束标记前关闭，响应可能不完整")
+print("finish_reason:", finish_reason if saw_finish else None)
+print("usage:", usage)
+if tool_calls:
+    print("tool_calls:", [tool_calls[i] for i in sorted(tool_calls)])
+```
+
+工具调用的分片聚合规则与后续回传循环见 [工具调用指南](/guide/tool-calling/)。
+
+## Responses 流式事件
+
+Responses API 的事件流同时带 `event:` 行与 `data:` 行，`data` 中的 `type` 与 `event` 一致：
+
+```text
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_demo","object":"response","status":"in_progress","model":"deepseek-v4-pro","output":[]}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":1,"output_index":0,"item":{"id":"msg_demo","type":"message","status":"in_progress","role":"assistant","content":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":2,"item_id":"msg_demo","output_index":0,"content_index":0,"delta":"SSE "}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":3,"item_id":"msg_demo","output_index":0,"content_index":0,"delta":"是一种服务端推送技术。"}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":4,"response":{"id":"resp_demo","object":"response","status":"completed","model":"deepseek-v4-pro","output":[{"id":"msg_demo","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"SSE 是一种服务端推送技术。","annotations":[]}]}],"usage":{"input_tokens":18,"output_tokens":14,"total_tokens":32}}}
+```
+
+关键事件与处理方式：
+
+- `response.created`：初始化响应状态；随后才出现输出项事件。
+- `response.output_item.added`、`response.content_part.added`：新的输出项或内容片段开始。输出项不一定是消息，也可能是 `reasoning`、`function_call` 或内置工具调用。
+- `response.output_text.delta`：可见文本增量，按 `item_id`、`output_index`、`content_index` 定位后拼接。
+- `response.reasoning_summary_text.delta`、`response.reasoning_summary_part.added`、`response.function_call_arguments.delta` 等：推理摘要与函数调用参数的增量；函数参数需要按输出项拼接成 JSON 字符串。
+- `response.completed`：正常终止事件，`response.output` 是完整最终输出，`response.usage` 是用量。
+- `response.incomplete`：终止事件，响应因 `max_output_tokens`、`content_filter` 等原因未完成，查看 `response.incomplete_details.reason`。
+- `response.failed`：终止事件，查看 `response.error`。
+- `error`：流内错误事件，可能与 `response.failed` 一起或单独出现；客户端应统一按错误处理。
+- 部分路径会发送 `response.done` 作为完成事件别名，或发送 `response.in_progress` 进度事件；以 `type` 为准，未知事件安全忽略。
+
+**Responses 流正常不以 `data: [DONE]` 结束。** 收到终止事件后即可主动关闭连接；若连接在终止事件前直接关闭，应按中断处理。在少数流开始后的异常兜底场景，网关可能写入不带事件名的 `data: {"error":{...}}` 数据帧并可能跟随 `data: [DONE]`；解析器应容忍这种非标准帧，将其视为错误并停止读取。
+
+```python title="Python · Responses 事件流解析（requests）"
+import json
+import os
+
+import requests
+
+resp = requests.post(
+    "https://25y.si/v1/responses",
+    headers={
+        "Authorization": f"Bearer {os.environ['SI_API_KEY']}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+    },
+    json={
+        "model": "deepseek-v4-pro",
+        "input": "用三句话解释什么是幂等性。",
+        "stream": True,
+    },
+    stream=True,
+    timeout=(10, 300),
+)
+if resp.status_code != 200:
+    raise RuntimeError(f"HTTP {resp.status_code}: {resp.text}")
+
+event_name = None
+text_parts = []
+final_response = None
+terminal = False
+
+for line in resp.iter_lines(decode_unicode=True):
+    if line is None:
+        continue
+    line = line.strip()
+    if not line:
+        event_name = None
+        continue
+    if line.startswith(":"):
+        continue
+    if line.startswith("event:"):
+        event_name = line[len("event:"):].strip()
+        continue
+    if not line.startswith("data:"):
+        continue
+    raw = line[len("data:"):].strip()
+    if raw == "[DONE]":  # 容错：规范 Responses 流不带，但兼容路径可能出现
+        break
+    payload = json.loads(raw)
+    etype = payload.get("type") or event_name
+    if etype == "response.output_text.delta":
+        text_parts.append(payload.get("delta", ""))
+        print(payload.get("delta", ""), end="", flush=True)
+    elif etype == "response.completed":
+        final_response = payload.get("response")
+        terminal = True
+    elif etype == "response.incomplete":
+        final_response = payload.get("response")
+        terminal = True
+        print("\n[未完成]", (final_response or {}).get("incomplete_details"))
+    elif etype == "response.failed":
+        terminal = True
+        raise RuntimeError(f"响应失败: {(payload.get('response') or {}).get('error')}")
+    elif etype == "error":
+        terminal = True
+        raise RuntimeError(f"流内错误: {payload}")
+
+print()
+if not terminal:
+    raise RuntimeError("连接在终止事件前关闭，响应可能不完整")
+print("text:", "".join(text_parts))
+print("usage:", (final_response or {}).get("usage"))
+```
+
+Responses 事件、输出项与 `GET /v1/responses/{response_id}` 的完整说明见 [Responses API](/api/text/responses/)。
+
+## Legacy Completions 流式
+
+`POST /v1/completions` 的流同样是 `data:` 数据块并以 `data: [DONE]` 结束，但增量文本在 `choices[].text` 而非 `delta.content`：
+
+```text
+data: {"id":"cmpl-demo","object":"text_completion","created":1760000000,"model":"your-completion-model","choices":[{"text":"HTTP 状态码","index":0,"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"cmpl-demo","object":"text_completion","created":1760000000,"model":"your-completion-model","choices":[{"text":" 429 表示请求过多。","index":0,"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"cmpl-demo","object":"text_completion","created":1760000000,"model":"your-completion-model","choices":[{"text":"","index":0,"logprobs":null,"finish_reason":"stop"}]}
+
+data: {"id":"cmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"your-completion-model","choices":[],"usage":{"prompt_tokens":18,"completion_tokens":10,"total_tokens":28}}
+
+data: [DONE]
+```
+
+旧版 completions 上游通常不返回流式 usage；平台可能按上例在末尾补发一个 `choices` 为空数组的 usage 汇总块，其 `object` 可能是兼容格式。请跳过没有文本的数据块，按 `usage` 是否存在单独收集。与 Chat 相同，流内错误可能以 `data: {"error": {...}}` 出现。详见 [Completions（Legacy）](/api/text/completions/)。
+
+## 错误处理
+
+错误按发生时机分两类：
+
+### 1. 流开始之前（HTTP 状态码非 200）
+
+参数非法、鉴权失败、限流、无可用渠道、上游在输出前报错等，会返回普通的 JSON 错误体与对应 HTTP 状态码：
+
+```json
+{
+  "error": {
+    "message": "Invalid token (request id: ...)",
+    "type": "new_api_error",
+    "code": ""
+  }
+}
+```
+
+客户端应先检查 `resp.status_code`（或 `resp.raise_for_status()`），失败时读取响应体中的 `error.message`，不要直接进入 SSE 解析循环。`requests` 在 `stream=True` 时状态检查同样有效，但错误体需要用 `resp.text` 或 `resp.json()` 读取。
+
+### 2. 流开始之后（HTTP 200 已发出，流内出现错误）
+
+SSE 已经以 `200 OK` 开始，后续错误无法再改变状态码：
+
+- **Chat Completions**：平台可能写入 `data: {"error": {...}}`，随后以 `data: [DONE]` 结束。这是正常 SSE 帧结构但携带错误对象。
+- **Responses**：以 `response.failed` 事件结束（`response.error` 含错误信息），或发送 `error` 事件；`response.incomplete` 表示未完成但不一定属于错误。少数流开始后的异常兜底场景，也可能出现不带事件名的 `data: {"error": {...}}` 帧，需按错误处理。
+- **Legacy Completions**：与 Chat 类似，可能写入 `data: {"error": {...}}`。
+
+因此，**HTTP 200 不等于生成成功**：必须检查数据块中的 `error` 字段与 Responses 的 `response.failed`，并在循环结束后确认收到了 `[DONE]`（Chat/Legacy）或 `response.completed`/`response.incomplete`（Responses）。若既没有终止标记又只收到部分内容，应将结果视为不完整，而不是当作正常结束。
+
+其他常见情况：
+
+- `finish_reason` 为 `length`（Chat/Legacy）或 `status` 为 `incomplete`（Responses）：输出达到 token 上限被截断，应视业务需要提高上限、拆分任务或继续请求；截断的工具调用参数通常不完整。
+- `finish_reason` 为 `content_filter`：内容被安全策略拦截，不应当作完整业务结果使用。
+- 收到 `data: [DONE]` 之后不应再期待有效数据；Responses 流终止事件之后同样应停止读取并关闭连接。
+
+状态码与错误码的更多说明见 [错误与限流](/start/errors-and-rate-limits/)。
+
+### 重试策略
+
+- 只有在**尚未向客户端交付任何内容**之前失败（连接失败、`429`、上游 `5xx` 且未开始流）时，才适合自动重试；可使用指数退避与抖动，并尊重 `Retry-After`（若返回）。
+- 流开始后已收到部分输出时，自动重试可能导致重复文本或重复工具调用，应由业务层决定是否重新发起；工具副作用（扣款、发消息、写库）绝不能因客户端重试而重复执行。
+- Chat Completions 流中一旦已经出现工具调用分片，客户端应把它当作“可能产生副作用”的待执行意图，而不是直接重试整个请求。
+
+## 客户端断开、超时与代理缓冲
+
+### 客户端断开
+
+当客户端主动关闭连接、进程退出或网络断开时，服务端会通过请求上下文感知取消，并尽快停止读取上游与转发。注意：
+
+- 已经生成并计费的 token 不会因为断开而回滚；具体结算以控制台账单为准。
+- 若你在客户端本地累积了部分结果而连接在终止标记前断开，应把该结果标记为“不完整”，不要当成最终答案或直接入库为完成状态。
+- 需要“后台生成、稍后取回”的场景，应使用支持后台/异步模式的 Responses 渠道与取回端点，或使用平台的任务类接口，而不是依赖客户端保持长连接。
+
+### 超时设置
+
+流式请求的长耗时往往来自**首字等待**（尤其是推理模型深思考或工具执行前的等待）和总生成长度，而不是网络传输本身。
+
+- Python `requests` 的 `timeout=(connect, read)` 中，`read` 是两次收到数据之间的最大等待时间，不是整个请求的总时长。推理模型可能在较长时间内没有输出任何 token，读超时应设得比预期首字延迟更宽裕（例如数十秒到数分钟量级，按业务与模型而定）。
+- curl 可用 `--max-time` 限制总时长，或 `--connect-timeout` 限制连接时长；流式场景避免使用会提前中断长回答的过短总超时。
+- 在客户端加“首字超时”和“总时长超时”的同时，记得在超时后关闭并释放连接（`with requests.post(...) as resp:` 或 `resp.close()`）。
+- 服务端与上游也可能有各自的超时或整体时限；超长任务建议拆分或缩短输出上限（`max_tokens` 或 `max_output_tokens`）。
+
+### 代理与缓冲
+
+SSE 依赖“逐块到达”，中间任何一层缓冲都会让流变成一次性返回：
+
+- 平台在流式响应头中带有 `X-Accel-Buffering: no`，并逐事件 flush，兼容常见 nginx 反代关闭缓冲。
+- 如果你的应用与平台之间还有自建反向代理、API 网关、CDN 或企业出口代理，请确认它们不会缓冲响应体：
+  - nginx：对相应 location 关闭 `proxy_buffering`，必要时缩短 `proxy_read_timeout` 之外的等待限制、保持 HTTP/1.1 与 chunked 透传。
+  - 避免在代理层启用 gzip 压缩缓冲（或使用 `X-Accel-Buffering: no` 配合关闭缓冲），确认代理不会等整个响应结束后再压缩发送。
+  - 浏览器侧若使用 `fetch`，应读取 `response.body` 的流并在每个分块到达时立即处理，不要 `await response.text()`；某些 Service Worker 或中间层也可能缓存响应。
+- 客户端本地日志与打印不要在流式循环里做重缓冲；Python 打印时使用 `flush=True`，或将增量结果推送到前端。
+
+### 连接复用与资源释放
+
+- 使用连接池（如 `requests.Session`）可减少建立连接开销，但每个流式响应必须在读完或中断后关闭，避免长时间占用连接。
+- 服务端在高并发长连接下也受并发限制约束；流式响应长期不结束意味着连接一直被占用，请根据业务设置合理的生成上限。
+
+## 相关页面
+
+- [Chat Completions](/api/text/chat-completions/)：请求字段、响应结构、工具调用与示例。
+- [Responses API](/api/text/responses/)：Responses 请求字段、输出项与流式事件详解。
+- [Completions（Legacy）](/api/text/completions/)：旧版文本补全接口。
+- [工具调用指南](/guide/tool-calling/)：流式工具调用聚合、完整循环与安全事项。
+- [错误与限流](/start/errors-and-rate-limits/) 与 [鉴权说明](/start/authentication/)。
+- [协议兼容性](/guide/protocol-compatibility/)。

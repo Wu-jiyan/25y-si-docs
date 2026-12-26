@@ -1,0 +1,372 @@
+---
+title: 官链视频完整示例
+description: 用 curl 与 Python requests 调用 /v1/videos 生成 happywan-480p-gl，轮询到 completed，读取官方直链下载或转存，并处理官链缺失、超时与临时错误。
+sidebar:
+  order: 2
+---
+
+这篇教程把官链视频从提交到落盘串成一条可复制的流程：用 `requests` 或 `curl` 调用 `POST /v1/videos` 创建 `happywan-480p-gl` 任务，轮询 `GET /v1/videos/{id}` 直到 `completed`，优先读取完成响应里的官方直链 `url` / `video_url` 下载；如果响应没有官链（或官链下载失败），再用 `GET /v1/videos/{id}/content` 兜底。
+
+流程里用到的接口：
+
+| 步骤 | 方法与路径 | 说明 |
+| --- | --- | --- |
+| 1. 创建 | `POST https://25y.si/v1/videos` | 返回任务对象，核心字段是 `id`。 |
+| 2. 轮询 | `GET https://25y.si/v1/videos/{id}` | 直到 `status` 为 `completed` 或 `failed`。 |
+| 3. 下载 | 完成响应中的 `url` 或 `video_url` | 仅官链插件会提供；带时效，尽快下载。 |
+| 兜底 | `GET https://25y.si/v1/videos/{id}/content` | 走本方代理取成片，需要 Bearer API Key，支持 Range。 |
+
+## 开始之前
+
+### 1. 准备 API Key 与分组
+
+- 到控制台创建 API Key，并把 Key 的分组设为 **`视频`**，或把 `视频` 加入该 Key 的 Auto 分组可用范围。分组名、当前在售模型与上架范围会变化，以控制台和[模型广场](https://25y.si/pricing)为准。
+- 用 `GET /v1/models` 核对当前 Key 的列表里是否有目标模型；这是判断 Key 能否调用最直接的方式。
+- 把 Key 放进环境变量 `SI_VIDEO_API_KEY`，不要写进代码、前端页面或日志。
+
+### 2. 确认模型在售与字段约束
+
+本文以 `happywan-480p-gl` 为例：它是当前在售的 `-gl` 官链视频模型，模型说明标注 4–45 秒、支持参考图、按秒计费。其它带 `-gl` 的视频模型是否走 `/v1/videos`、需要哪些字段、`seconds` 范围如何，以对应模型页和文档为准。
+
+可以用公开定价接口查看当前上架的 `-gl` 视频模型：
+
+```python
+import requests
+
+GROUP = "视频"  # 你的 Key 所属分组
+pricing = requests.get("https://25y.si/api/pricing", timeout=20).json()
+
+for item in pricing["data"]:
+    name = item["model_name"]
+    if name.endswith("-gl") and item.get("tags") == "视频" and GROUP in item.get("enable_groups", []):
+        print(name, "|", item.get("description", ""))
+```
+
+接口地址与鉴权：
+
+- **Base URL**：`https://25y.si/v1`
+- **鉴权**：`Authorization: Bearer $SI_VIDEO_API_KEY`
+
+### 3. 字段与响应要点
+
+对于 `happywan-480p-gl`，创建任务时必须显式传入：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `model` | string | 是 | `happywan-480p-gl`；其它模型以模型页为准。 |
+| `prompt` | string | 是 | 视频提示词，不能为空。 |
+| `seconds` | integer | 是 | 成片时长（秒）。当前 `happywan` 型号要求 **4–45 的整数**；缺失、传小数或超出范围会在提交阶段返回 400，且不会创建任务。 |
+
+可选字段（例如参考图、画幅等）取决于该模型上游支持情况，以模型页或模型说明为准。本文示例只使用最小字段集合，先把流程跑通，再按需要添加可选字段。
+
+:::caution[不要把响应当成一定含官链]
+`GET /v1/videos/{id}` 完成时，**只有官链插件**（当前 `-gl` 模型）会返回 `url` 与 `video_url`。其它视频模型、非官链渠道或上游未提供直链时，这两个字段可能不存在。代码必须把 `url` / `video_url` 当作可选字段，缺失时走 `/content` 兜底。
+:::
+
+## 第一步：提交任务（curl）
+
+```bash title="创建 happywan-480p-gl 任务"
+curl -sS https://25y.si/v1/videos \
+  -H "Authorization: Bearer $SI_VIDEO_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "happywan-480p-gl",
+    "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
+    "seconds": 4
+  }'
+```
+
+成功时返回 HTTP 200 和一个任务对象，而不是视频文件：
+
+```json title="创建响应（示意）"
+{
+  "id": "task_xxx",
+  "object": "video",
+  "model": "happywan-480p-gl",
+  "status": "queued",
+  "progress": 0,
+  "created_at": 1760000000
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 任务 ID，后续轮询与下载的唯一标识。请原样保存，不要解析或自行拼造。 |
+| `object` | string | 固定为 `video`。 |
+| `model` | string | 本次生成使用的模型名。 |
+| `status` | string | 初始为 `queued`。完整状态见下一步。 |
+| `progress` | integer | 进度值，`0` 起步；仅在展示时使用，不要用它判断是否完成。 |
+| `created_at` | integer | 创建时间（Unix 秒）。 |
+
+记下返回的 `id`（下面用 `TASK_ID` 表示）。不要把真实任务 ID 粘贴到公开文档、工单或截图中。
+
+## 第二步：轮询直到完成（curl）
+
+```bash title="查询任务状态"
+curl -sS "https://25y.si/v1/videos/TASK_ID" \
+  -H "Authorization: Bearer $SI_VIDEO_API_KEY"
+```
+
+`status` 的取值为：
+
+| `status` | 含义 | 下一步 |
+| --- | --- | --- |
+| `queued` | 已受理，排队中。 | 继续等待并轮询。 |
+| `in_progress` | 生成中。 | 继续等待并轮询。 |
+| `completed` | 生成成功。 | 读取 `url` / `video_url`，或使用 `/content` 下载。 |
+| `failed` | 生成失败。 | 停止轮询，查看 `error` 中的 `code` 与 `message`。 |
+
+生成中与完成时的响应示例（数值与时间为示意）：
+
+```json title="生成中（示意）"
+{
+  "id": "task_xxx",
+  "object": "video",
+  "model": "happywan-480p-gl",
+  "status": "in_progress",
+  "progress": 42,
+  "created_at": 1760000000
+}
+```
+
+```json title="completed（官链插件示意）"
+{
+  "id": "task_xxx",
+  "object": "video",
+  "model": "happywan-480p-gl",
+  "status": "completed",
+  "progress": 100,
+  "created_at": 1760000000,
+  "completed_at": 1760000227,
+  "url": "https://official-cdn.example/...",
+  "video_url": "https://official-cdn.example/..."
+}
+```
+
+```json title="failed（示意）"
+{
+  "id": "task_xxx",
+  "object": "video",
+  "model": "happywan-480p-gl",
+  "status": "failed",
+  "progress": 100,
+  "created_at": 1760000000,
+  "error": {
+    "code": "video_generation_failed",
+    "message": "The video generation task failed."
+  }
+}
+```
+
+- **`url` 与 `video_url`**：官方直链，指向模型提供方的下载地址。当前官链插件在完成时通常同时返回这两个字段，内容相同；代码里取 `info.get("url") or info.get("video_url")` 即可。它们是可选字段，非官链场景可能没有。
+- **`completed_at`**：完成时间（Unix 秒），可选。
+- **`error`**：失败时可能出现，包含 `code` 与 `message`。不同上游可能给出通用失败提示或更具体的原因摘要，不要依赖固定文案，也不要仅凭文案做自动重试。
+- **`progress`**：整数示意值，实际随任务进度变化；终态请只看 `status`。
+
+:::tip[轮询节奏]
+提交后不要立刻高频轮询。建议首次等待 3 秒左右，之后按 1.5 倍退避，封顶 15 秒左右，并设置 30 分钟级的总超时。历史示例中，一条 4 秒视频从创建到完成约用了 4 分钟；实际耗时随排队与上游负载波动，可能需要更久，不要用几十秒的短超时判断任务失败。
+:::
+
+## 第三步：下载并转存
+
+### 优先使用官方直链
+
+从完成响应里取出 `url` / `video_url`，直接下载：
+
+```bash title="下载官方直链（占位地址，替换为实际返回值）"
+curl -L --fail --retry 3 --retry-delay 2 \
+  -o happywan-480p-gl.mp4 \
+  "https://official-cdn.example/..."
+```
+
+注意：
+
+- **不要把 `Authorization: Bearer $SI_VIDEO_API_KEY` 发给官链域名。** 官链属于第三方域名，带上本站 Key 会把凭证泄露给外部；下载官链时不需要本站鉴权头。
+- 官链通常带有签名与时效参数，可能过期，也可能因上游清理而失效。拿到后应**立即下载并转存到自己的对象存储或 CDN**，不要把官链直接写进前端页面或长期数据库字段。
+- 官链 URL 本身可能包含访问签名，请按敏感信息处理，不要粘贴到公开文档、日志或聊天记录中。
+- 若官链返回 403、404、410、5xx，或返回的不是视频内容，不要反复重试同一个失效链接，改用 `/content` 兜底。
+
+### 兜底：走 `/v1/videos/{id}/content`
+
+完成响应没有官链，或官链下载失败时，用本方内容代理下载：
+
+```bash title="使用 /content 兜底（需要 Bearer API Key）"
+curl -L --fail \
+  -o happywan-480p-gl.mp4 \
+  "https://25y.si/v1/videos/TASK_ID/content" \
+  -H "Authorization: Bearer $SI_VIDEO_API_KEY"
+```
+
+- 该接口在任务 `completed` 后才可用；任务未完成时会返回错误，请继续轮询。
+- 响应通常是 `video/mp4`，支持 `Range` 分段请求（是否分段取决于上游文件）；需要断点续传时可带 `Range: bytes=...`。探测方式见[查询视频](/api/video/status/)与[下载视频](/api/video/content/)。
+- 若返回 404 或 410，说明任务不存在或上游成片已不可取，需要重新生成任务。
+
+## 完整 Python 示例（可直接运行）
+
+安装依赖并设置环境变量：
+
+```bash
+python -m pip install requests
+export SI_VIDEO_API_KEY="sk-你的密钥"
+```
+
+保存为 `happywan_official_link.py` 后执行 `python happywan_official_link.py`。脚本会提交一条 4 秒任务、轮询到完成、优先下载官链，失败时自动回退到 `/content`。
+
+```python title="happywan_official_link.py"
+import os
+import time
+
+import requests
+
+BASE = "https://25y.si/v1"
+API_KEY = os.environ["SI_VIDEO_API_KEY"]
+
+session = requests.Session()
+session.headers.update({"Authorization": f"Bearer {API_KEY}"})
+
+
+def request_json(method: str, path: str, **kwargs):
+    """GET 的 429/5xx 与任意方法的 429 有限次退避；POST 的 5xx 不自动重试，避免重复创建任务。"""
+    url = f"{BASE}{path}"
+    for attempt in range(5):
+        resp = session.request(method, url, timeout=(10, 60), **kwargs)
+        retryable = resp.status_code == 429 or (
+            resp.status_code >= 500 and method == "GET"
+        )
+        if retryable and attempt < 4:
+            retry_after = resp.headers.get("Retry-After")
+            wait = float(retry_after) if retry_after else 2.0**attempt
+            time.sleep(min(max(wait, 1.0), 30.0))
+            continue
+        if not resp.ok:
+            raise RuntimeError(
+                f"{method} {path} -> HTTP {resp.status_code}: {resp.text[:500]}"
+            )
+        return resp.json()
+    raise RuntimeError(f"{method} {path} 在多次重试后仍然失败")
+
+
+def download(url: str, output: str, headers=None) -> bool:
+    """流式下载并落盘；仅在 HTTP 2xx 且内容非空时返回 True。"""
+    try:
+        with requests.get(
+            url, headers=headers or {}, stream=True, timeout=(10, 120)
+        ) as resp:
+            if not resp.ok:
+                print("下载失败: HTTP", resp.status_code)
+                return False
+            content_type = resp.headers.get("Content-Type", "").lower()
+            if content_type.startswith(("application/json", "text/")):
+                print("返回的不是媒体文件，Content-Type =", content_type)
+                return False
+            total = 0
+            with open(output, "wb") as f:
+                for chunk in resp.iter_content(chunk_size=1 << 16):
+                    if chunk:
+                        f.write(chunk)
+                        total += len(chunk)
+            if total == 0:
+                print("下载内容为空")
+                return False
+            return True
+    except requests.RequestException as exc:
+        print("下载异常:", exc)
+        return False
+
+
+def main():
+    # 1) 创建任务：seconds 必须显式传 4–45 的整数
+    payload = {
+        "model": "happywan-480p-gl",
+        "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
+        "seconds": 4,
+    }
+    task = request_json("POST", "/videos", json=payload)
+    task_id = task["id"]
+    print("任务已创建:", task_id, "状态:", task.get("status"))
+
+    # 2) 轮询到终态：completed 或 failed
+    deadline = time.time() + 30 * 60
+    delay = 3
+    video = None
+    while time.time() < deadline:
+        info = request_json("GET", f"/videos/{task_id}")
+        status = info.get("status")
+        print("状态:", status, "进度:", info.get("progress", 0))
+        if status == "completed":
+            video = info
+            break
+        if status == "failed":
+            error = info.get("error") or {}
+            raise RuntimeError(f"生成失败: {error.get('message') or '未知原因'}")
+        time.sleep(delay)
+        delay = min(delay * 1.5, 15)
+
+    if video is None:
+        raise TimeoutError(f"等待任务 {task_id} 完成超时，请稍后到控制台核对状态")
+
+    # 3) 优先下载官方直链；没有官链或下载失败时回退到 /content
+    output = "happywan-480p-gl.mp4"
+    official_url = video.get("url") or video.get("video_url")
+
+    saved = False
+    if official_url:
+        # 官链在第三方域名：不要携带本站的 Authorization 头
+        saved = download(official_url, output)
+    if not saved:
+        # 兜底：本方内容代理，需要 Bearer 鉴权
+        saved = download(
+            f"{BASE}/videos/{task_id}/content",
+            output,
+            headers={"Authorization": f"Bearer {API_KEY}"},
+        )
+    if not saved:
+        raise RuntimeError("官方直链与 /content 兜底均下载失败，请保留任务 ID 联系支持")
+    print("已保存:", output)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+下载完成后建议做一次基本校验：文件大小大于 0，`Content-Type` 或文件头符合视频格式（MP4 文件头包含 `ftyp`），再写入你自己的存储。把成片归档后再对外提供访问，不要让终端用户直接依赖官链或本站 Key。
+
+## 错误处理、超时与退避
+
+| HTTP 状态 / 现象 | 常见原因 | 建议处理 |
+| --- | --- | --- |
+| `401`，`{"error":{"message":"Invalid token (request id: ...)","type":"new_api_error","code":""}}` | 未带 Key、Key 无效或不可用。 | 检查 `Authorization` 与 Key 状态；不要用同一个无效 Key 重试。 |
+| `400`，`message` 含 `seconds must be an integer between 4 and 45` | `seconds` 缺失、非整数或不在 4–45 内。 | 显式传入整数 `seconds`；其它模型以其说明为准。 |
+| `400`，`code` 为 `plugin_request_invalid` | `prompt` 为空，或插件在构建上游请求时校验失败。 | 按 `message` 修正请求；确认 `model` 与字段拼写。 |
+| `400`，`task_not_exist` | 查询的任务 ID 不存在，或不属于当前 Key 的账号。 | 核对 Key 与任务 ID 是否来自同一账号；任务 ID 是否完整。 |
+| `403` 或提示模型/渠道不可用 | Key 的分组不包含 `视频`，或分组未上架该模型、渠道暂不可用。 | 核对 Key 分组与 Auto 分组；用 `GET /v1/models` 确认模型可见。 |
+| `429` | 提交、轮询或下载触发限流。 | 读取 `Retry-After`，指数退避后重试；降低轮询频率与下载并发。 |
+| `5xx` | 网关或上游临时错误。 | GET 轮询可退避重试；**POST 提交超时或 5xx 时任务可能已被受理，不要盲目重发**，先核对是否已产生任务再决定。 |
+| 轮询长时间停在 `queued` / `in_progress` | 排队或生成耗时较长。 | 继续按退避策略轮询到总超时；不要据此判定失败。 |
+| 总超时（如 30 分钟）后未完成 | 上游拥堵或任务卡住。 | 停止当前轮询但保留任务 ID，稍后到控制台查询；不要自动再次提交同一提示词。 |
+| `completed` 但没有 `url` / `video_url` | 不是官链插件，或上游未返回直链。 | 属于预期情况，使用 `/content` 兜底。 |
+| 官链下载 403/404/410/超时 | 直链有时效、被上游清理或网络失败。 | 立即改用 `/content`；两者都失败时保留任务 ID 与时间，必要时重新生成。 |
+| `/content` 返回错误或非视频内容 | 任务尚未完成、上游文件失效或网关临时异常。 | 确认状态为 `completed`；检查 HTTP 状态与响应体；不要直接把错误 JSON 当视频落盘。 |
+
+实践建议：
+
+- **区分错误类型再重试**：`400`、`401`、`403` 等确定性错误不要重试；`429`、`5xx`、网络超时等临时错误按指数退避重试，并尊重 `Retry-After`。
+- **不要在提交阶段盲目重试**：网络上“请求超时”不等于服务端没有创建任务。生产代码应把每次提交的本地编号、时间、返回的任务 ID 与日志关联；遇到超时先在控制台或任务列表中核对，再决定是否重新提交，避免重复扣费。
+- **轮询与下载分别设超时**：连接超时与读取超时分开设置（示例为 `(10, 60)` 与 `(10, 120)` 秒）；轮询设置 30 分钟级总截止时间；大文件下载用流式写入，不要整段读入内存。
+- **对官链下载单独做浏览器或 HTTP 校验**：第三方直链可能返回带登录页的 HTML 或错误 JSON；下载前根据 `Content-Type`、HTTP 状态与落盘大小判断是否真正拿到了视频。
+
+## 计费说明
+
+- `happywan-480p-gl` 按秒计费，`seconds` 既决定成片时长，也是计费用量；当前模型要求 `seconds` 为 4–45 的整数。
+- 具体单价、计费表达式与当前在售状态请查 [模型定价数据](/api/models/pricing/) 或[模型广场](https://25y.si/pricing)。**价格会变化，本文不写死任何金额，也不教你复现计费表达式**；所有费用以服务端账单与实际结算为准。
+- 任务提交成功即会进入计费流程；失败重试、重复提交都可能产生多次任务记录。请保存好任务 ID 与提交日志，便于对账。
+
+## 相关文档
+
+- [视频任务](/guide/video-tasks/)：视频异步任务的整体流程与概念。
+- [官链视频说明](/guide/official-video-link/)：官链与普通视频链接的差异。
+- [创建视频](/api/video/create/)、[查询视频](/api/video/status/)、[下载视频](/api/video/content/)：`/v1/videos` 接口字段与响应参考。
+- [模型列表](/api/models/list-models/)：确认当前 Key 可见的模型与端点类型。
+- [模型定价数据](/api/models/pricing/)：实时价格、分组与计费模式。
+- [异步任务与产物](/api/tasks/tasks/)：通用任务与产物下载接口。
+- [模型与分组](/start/models-and-groups/)：分组与模型权限。

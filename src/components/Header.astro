@@ -1,0 +1,37 @@
+---
+import config from 'virtual:starlight/user-config';
+import LanguageSelect from 'virtual:starlight/components/LanguageSelect';
+import Search from 'virtual:starlight/components/Search';
+import SiteTitle from 'virtual:starlight/components/SiteTitle';
+import SocialIcons from 'virtual:starlight/components/SocialIcons';
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
+import SiIcon from './SiIcon.astro';
+
+const shouldRenderSearch =
+  config.pagefind ||
+  config.components.Search !== '@astrojs/starlight/components/Search.astro';
+---
+
+<div class="si-header">
+  <div class="si-header__title"><SiteTitle /></div>
+  <div class="si-header__search sl-flex print:hidden">{shouldRenderSearch && <Search />}</div>
+  <div class="si-header__right sl-hidden md:sl-flex print:hidden">
+    <nav class="si-header__nav" aria-label="快捷入口">
+      <a
+        class="si-header__console"
+        href="https://25y.si/console"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span>控制台</span>
+        <SiIcon name="arrow-up-right" size="0.8125rem" strokeWidth={2} />
+      </a>
+    </nav>
+    <span class="si-header__divider" aria-hidden="true"></span>
+    <div class="si-header__social"><SocialIcons /></div>
+    <div class="si-header__controls sl-flex">
+      <ThemeSelect />
+      {config.isMultilingual && <LanguageSelect />}
+    </div>
+  </div>
+</div>

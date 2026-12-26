@@ -1,0 +1,159 @@
+---
+title: DeepSeek 网页抓取
+description: 通过 POST /v1/tools/fetch 调用 DeepSeek Web Fetch API，抓取单个网页并返回标题与 Markdown 正文。
+sidebar:
+  order: 2
+---
+
+`POST /v1/tools/fetch`
+
+调用 DeepSeek 官方 Web Fetch API 的网关入口。它抓取单个网页并返回页面标题与 Markdown 正文。本接口是独立的原生 JSON 工具接口，不是 Chat Completions：请求体不需要 `model`，网关按路径内部路由到 `deepseek-fetch` 完成计费，并将请求体原样转发给上游、将结果原样返回。
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `POST /v1/tools/fetch` |
+| 接入地址 | `https://25y.si/v1/tools/fetch` |
+| 请求类型 | `application/json` |
+| 鉴权 | `Authorization: Bearer $SI_API_KEY`，见[鉴权](/start/authentication/) |
+| 内部路由与计费名 | `deepseek-fetch`（请求体无需传 `model`） |
+| 响应 | JSON，非流式 |
+
+:::caution[可用性取决于渠道]
+本能力取决于所选渠道的上游是否真正提供 `/v1/tools/fetch`。部分上游渠道未开通该端点，可能出现模型不可用、渠道不支持、404/405 或 5xx 等错误。请以模型列表、渠道说明与实际测试为准，并确认 `deepseek-fetch` 在当前令牌所属分组中已开放。
+:::
+
+## 鉴权
+
+使用二五云SI 控制台签发的 API Key，并在请求头中携带：
+
+- `Authorization: Bearer $SI_API_KEY`：必填，用于网关鉴权。
+- `Content-Type: application/json`：必填，声明请求体为 JSON。
+
+API Key 的获取与管理见[鉴权](/start/authentication/)。
+
+## 请求体
+
+请求体为 JSON 对象，字段如下：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `url` | string | 是 | 要抓取的页面 URL。必须同时满足：长度不超过 8192 个字符；是带 host 的 HTTP 或 HTTPS URL；不包含用户名或密码。不合法时上游返回 400。 |
+
+请求体不要包含 `model`。本接口的路由与计费始终按 `deepseek-fetch` 处理；发送 `model` 不会改变路由或切换到其他模型。网关只校验请求体为合法 JSON，其余字段原样转发，请只使用文档列出的字段。
+
+`url` 示例：
+
+- 有效：`https://example.com/article`
+- 无效：`ftp://example.com/article`（非 HTTP/HTTPS）、`https://user:pass@example.com/`（包含用户名或密码）、`https:///article`（缺少 host）、以及超过 8192 个字符的 URL。
+
+## 响应
+
+成功时返回 HTTP 200 与 `application/json`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `title` | string | 页面标题；无法获取时为空字符串 |
+| `content` | string | 抓取到的页面正文，已转换为 Markdown 文本；`content` 为空时本次请求不计费 |
+
+响应示例：
+
+```json
+{
+  "title": "Example article",
+  "content": "# Example article\n\nArticle content."
+}
+```
+
+抓取结果仅针对单个页面，受目标站点可用性、访问策略、内容类型与页面结构影响；部分页面可能无法提取正文，或返回空 `title`。成功响应由上游原样返回；非 2xx 时返回错误 JSON，不是抓取结果。
+
+## 计费
+
+- 按成功请求次数计费，不按 token 或页面大小计费。
+- 仅当上游返回成功响应且 `content` 为非空字符串时，按 `deepseek-fetch` 对应的请求价结算一次；请求失败、抓取不到可用正文或超时不计费，预扣额度会释放。
+- 具体单价与分组倍率以[定价页](/api/models/pricing/)和实际账单为准。
+
+## 示例
+
+### curl
+
+```bash title="curl · 抓取单个网页"
+export SI_API_KEY="<你的二五云SI API Key>"
+
+curl https://25y.si/v1/tools/fetch \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://example.com/"
+  }'
+```
+
+### Python
+
+```python title="python · 抓取单个网页"
+import os
+
+import requests
+
+resp = requests.post(
+    "https://25y.si/v1/tools/fetch",
+    headers={
+        "Authorization": f"Bearer {os.environ['SI_API_KEY']}",
+        "Content-Type": "application/json",
+    },
+    json={"url": "https://example.com/"},
+    timeout=60,
+)
+resp.raise_for_status()
+
+page = resp.json()
+print(page.get("title", ""))
+print(page.get("content", "")[:500])
+```
+
+示例中的 `example.com` 仅用于演示，不指向真实项目。
+
+## 错误
+
+错误响应遵循 OpenAI 兼容的错误格式，例如：
+
+```json
+{
+  "error": {
+    "message": "failed to fetch URL",
+    "type": "not_found_error",
+    "param": null,
+    "code": "not_found_error"
+  }
+}
+```
+
+| 状态码 | 常见原因 |
+| --- | --- |
+| 400 | 请求头或请求体非法：JSON 解析失败、`url` 缺失、URL 格式不合法、长度超过 8192 字符、包含用户名或密码、不是带 host 的 HTTP/HTTPS 地址等 |
+| 401 | 未携带 API Key、格式错误或 Key 无效；上游鉴权失败也可能映射为 401 |
+| 402 | 账户余额或可用额度不足（平台或上游） |
+| 403 | 抓取请求被安全策略拒绝，或当前分组、令牌无权使用该模型 |
+| 404 | 上游无法抓取到可用页面内容（例如 URL 不可用、被目标站点策略阻止、目标返回错误、内容类型不支持或页面没有可提取的 Markdown 正文）；也可能是模型或渠道未开放 |
+| 408 | 读取请求体超时（上游返回） |
+| 413 | 请求体过大 |
+| 429 | 触发平台限流或上游 Fetch QPS 限制；可退避后重试 |
+| 5xx | 上游内部错误、上游超时（如 504）或网关异常；可退避重试 |
+
+错误对象可能由上游或平台生成，`message` 以实际返回为准。对于 408、429 与 5xx 可等待后重试；其他 4xx 请先修正请求、鉴权、额度或目标 URL，不要盲目重试。
+
+## 注意事项
+
+- 本接口每次只抓取一个 `url`，不提供站点爬取、批量抓取或递归抓取参数，也不会返回模型生成的对话内容。
+- 接口为一次性 JSON 响应，不支持流式；请求体不要发送 `messages`、`tools`、`model` 等对话参数。
+- 抓取是否成功受目标站点可用性与访问策略影响；对同一页面重复抓取也可能因目标站点限流或内容变化而失败。
+- 请先确认当前分组已开放 `deepseek-fetch`，且所选渠道确实支持 `/v1/tools/fetch`；否则可能返回模型不可用或渠道不支持类错误。
+
+## 相关页面
+
+- [DeepSeek 联网搜索](/api/tools/deepseek-search/)
+- [Alpha 搜索](/api/tools/alpha-search/)
+- [Chat Completions](/api/text/chat-completions/)
+- [鉴权](/start/authentication/)
+- [模型与分组](/start/models-and-groups/)
+- [模型列表](/api/models/list-models/) · [定价](/api/models/pricing/)
+- [错误与限流](/start/errors-and-rate-limits/)

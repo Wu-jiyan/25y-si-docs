@@ -1,0 +1,287 @@
+---
+title: Python SDK 示例
+description: 可直接运行的 Python 示例，涵盖 OpenAI SDK 配置、非流式与流式对话、错误诊断，以及用 requests 提交视频任务、轮询状态并读取官方直链。
+sidebar:
+  order: 1
+---
+
+本页提供两个可复制的 Python 脚本：
+
+1. **对话脚本**：OpenAI SDK 配置、非流式 Chat Completions、流式 Chat Completions 与错误诊断。
+2. **视频短例**：用 `requests` 提交视频任务、轮询状态，并在 `completed` 时读取官链。完整的官链下载、兜底与超时处理见[官链视频完整示例](/cookbook/video-official-link/)。
+
+两个脚本通常需要不同的 Key：对话脚本的 Key 要能调用目标文本模型，视频脚本的 Key 必须能调用 `视频` 分组里的模型。先把它们放进环境变量，不要把 Key 写进代码或提交到仓库。
+
+## 安装依赖与环境变量
+
+```bash
+pip install -U openai requests
+```
+
+| 环境变量 | 使用位置 | 说明 |
+| --- | --- | --- |
+| `SI_API_KEY` | 对话脚本 | 运行对话脚本时必填；控制台创建的 `sk-...` Key，所属分组要包含 `SI_MODEL`。 |
+| `SI_MODEL` | 对话脚本 | 选填，默认示例 `deepseek-v4.1-flash-1214`；建议显式设为 `GET /v1/models` 中当前可用的模型 ID。 |
+| `SI_BASE_URL` | 两个脚本 | 选填，默认 `https://25y.si/v1`；备用入口为 `https://ai.idcidiot.com/v1`。 |
+| `SI_VIDEO_API_KEY` | 视频脚本 | 运行视频脚本时必填；必须是一把能调用视频模型的 Key，通常是 `视频` 分组 Key，或 Auto 列表含 `视频` 的 Key。 |
+| `SI_VIDEO_MODEL` | 视频脚本 | 选填，默认示例 `happywan-480p-gl`；以当前在售的 `-gl` 官链模型为准。 |
+
+```bash
+export SI_API_KEY="sk-..."
+export SI_MODEL="deepseek-v4.1-flash-1214"   # 示例，替换为 /v1/models 中可用的模型
+export SI_VIDEO_API_KEY="sk-..."             # 需要能调用视频模型；可与上面的 Key 不同
+```
+
+:::caution[模型名与时长参数会变化]
+示例中的 `deepseek-v4.1-flash-1214`、`happywan-480p-gl` 只用于演示，可能调整或下架；`happywan-480p-gl` 当前要求 `seconds` 为 4–45 的整数，其他模型以对应说明为准。调用前请用 `GET /v1/models` 与[模型广场](https://25y.si/pricing)确认。
+:::
+
+## 完整示例：对话（非流式、流式与错误处理）
+
+把下面代码保存为 `python_sdk_demo.py`。它先发起一次非流式对话，再发起一次流式对话；401、403、404/503、429、超时与连接错误都会打印排查提示，不泄露完整 Key。
+
+```python title="python_sdk_demo.py"
+"""二五云SI · OpenAI Python SDK 示例：非流式、流式与错误诊断。"""
+
+import os
+import sys
+from typing import Iterator
+
+from openai import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+    OpenAI,
+    RateLimitError,
+)
+
+BASE_URL = os.environ.get("SI_BASE_URL", "https://25y.si/v1")
+MODEL = os.environ.get("SI_MODEL", "deepseek-v4.1-flash-1214")  # 示例，可用 SI_MODEL 覆盖
+SYSTEM_PROMPT = "回答简洁，直接给结论；不要复述问题。"
+
+
+def build_client() -> OpenAI:
+    api_key = os.environ.get("SI_API_KEY")
+    if not api_key:
+        raise SystemExit("请先设置环境变量 SI_API_KEY（控制台创建的 sk-... 密钥）")
+    return OpenAI(
+        api_key=api_key,
+        base_url=BASE_URL,
+        timeout=60.0,
+        max_retries=2,  # 非流式请求可做有限重试；流式与长任务按需调小或设为 0
+    )
+
+
+def request_id_of(exc: APIStatusError) -> str:
+    """尽量取到请求 ID，便于在控制台日志中对齐。"""
+    return (
+        getattr(exc, "request_id", None)
+        or exc.response.headers.get("x-oneapi-request-id")
+        or "-"
+    )
+
+
+def chat_once(client: OpenAI, prompt: str) -> str:
+    resp = client.chat.completions.create(
+        model=MODEL,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ],
+        max_tokens=512,
+    )
+    if resp.usage:
+        print(
+            f"[usage] prompt={resp.usage.prompt_tokens} "
+            f"completion={resp.usage.completion_tokens}"
+        )
+    return resp.choices[0].message.content or ""
+
+
+def chat_stream(client: OpenAI, prompt: str) -> Iterator[str]:
+    stream = client.chat.completions.create(
+        model=MODEL,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ],
+        max_tokens=512,
+        stream=True,
+        stream_options={"include_usage": True},
+    )
+    for chunk in stream:
+        if chunk.choices:
+            text = chunk.choices[0].delta.content
+            if text:
+                yield text
+        if getattr(chunk, "usage", None):
+            print(
+                f"\n[usage] prompt={chunk.usage.prompt_tokens} "
+                f"completion={chunk.usage.completion_tokens}"
+            )
+
+
+def explain_error(exc: Exception) -> None:
+    if isinstance(exc, RateLimitError):
+        retry_after = "-"
+        if getattr(exc, "response", None) is not None:
+            retry_after = exc.response.headers.get("retry-after", "-")
+        print(
+            f"[限流 429] request_id={request_id_of(exc)} Retry-After={retry_after}",
+            file=sys.stderr,
+        )
+        print("建议降低并发，按 Retry-After 或指数退避后重试；不要同时猛加重试。", file=sys.stderr)
+        return
+    if isinstance(exc, APITimeoutError):
+        print("[超时] 读超时或连接超时：增大 timeout，或缩小输出长度后重试。", file=sys.stderr)
+        return
+    if isinstance(exc, APIConnectionError):
+        print(
+            "[连接失败] 检查网络、代理与 base_url；确认可访问 https://25y.si/v1/models。",
+            file=sys.stderr,
+        )
+        return
+    if isinstance(exc, APIStatusError):
+        print(f"[HTTP {exc.status_code}] request_id={request_id_of(exc)}", file=sys.stderr)
+        print(exc.response.text[:500], file=sys.stderr)
+        if exc.status_code == 401:
+            print("→ 检查 API Key 是否有效、启用、未过期，且 Key 额度未耗尽。", file=sys.stderr)
+        elif exc.status_code == 403:
+            print("→ 检查 Key 分组、IP 白名单、模型限制或账户余额。", file=sys.stderr)
+        elif exc.status_code in (404, 503):
+            print(
+                "→ 检查模型 ID、Key 分组与 /v1/models；model_not_found 也可能出现在 503。",
+                file=sys.stderr,
+            )
+        elif exc.status_code == 400:
+            print("→ 按错误信息修正请求参数；不要原样重发。", file=sys.stderr)
+        return
+    print(f"[未预期错误] {type(exc).__name__}: {exc}", file=sys.stderr)
+
+
+def main() -> None:
+    client = build_client()
+
+    print(f"=== 非流式 · model={MODEL} ===")
+    try:
+        print(chat_once(client, "用两句话说明 API 网关和直连上游 API 的区别。"))
+    except Exception as exc:  # noqa: BLE001 - 示例集中分类展示异常
+        explain_error(exc)
+        return
+
+    print(f"\n=== 流式 · model={MODEL} ===")
+    try:
+        for piece in chat_stream(client, "用三句简短的话介绍你自己。"):
+            print(piece, end="", flush=True)
+        print()
+    except Exception as exc:  # noqa: BLE001
+        # 流已产生部分输出时不要静默重发；直接把错误报告给调用方。
+        explain_error(exc)
+        return
+
+
+if __name__ == "__main__":
+    main()
+```
+
+运行：
+
+```bash
+python python_sdk_demo.py
+```
+
+说明：
+
+- `base_url` 必须写到 `https://25y.si/v1` 为止；后面由 SDK 拼接 `/chat/completions`。
+- 部分上游或模型可能不支持 `stream_options` 的 `include_usage`；如果返回 400，可以先去掉该参数，或按对应模型文档处理。
+- SDK 自身可能对 429/5xx 做有限重试。`max_retries` 不是越大越好；流式与长耗时请求要谨慎。重试策略见[错误响应与限流](/start/errors-and-rate-limits/)。
+- 若要调用 Responses API，可把 `client.chat.completions.create(...)` 换成 `client.responses.create(model=MODEL, input="...")`，并参考 [Responses API](/api/text/responses/)；需使用支持 `responses` 的 SDK 版本。
+
+## 短例：用 requests 轮询视频并读取官链
+
+视频任务与文本对话通常不在同一个分组，因此这里单独使用 `SI_VIDEO_API_KEY`。脚本只演示提交、轮询和在 `completed` 时读取顶层 `url` / `video_url`；**官链字段只由 llm2 的 `-gl` 模型/该渠道提供**，其他视频模型可能没有，需要回退到 `/v1/videos/{id}/content`；是否返回以实际响应为准。完整下载、官链失效兜底与参数说明见[官链视频完整示例](/cookbook/video-official-link/)。
+
+```python title="video_demo.py"
+"""二五云SI · 用 requests 提交视频任务、轮询并读取官链（短例）。"""
+
+import os
+import time
+
+import requests
+
+BASE = os.environ.get("SI_BASE_URL", "https://25y.si/v1")
+API_KEY = os.environ.get("SI_VIDEO_API_KEY")
+MODEL = os.environ.get("SI_VIDEO_MODEL", "happywan-480p-gl")  # 示例 -gl 模型，以实际可用为准
+
+
+def main() -> None:
+    if not API_KEY:
+        raise SystemExit("请先设置环境变量 SI_VIDEO_API_KEY（能调用视频模型的 Key）")
+
+    headers = {"Authorization": f"Bearer {API_KEY}"}
+    created = requests.post(
+        f"{BASE}/videos",
+        headers=headers,
+        json={
+            "model": MODEL,
+            "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
+            "seconds": 4,  # happywan 当前要求 4–45 的整数；其他模型以模型说明为准
+        },
+        timeout=60,
+    )
+    if created.status_code >= 400:
+        raise SystemExit(f"submit failed: {created.status_code} {created.text[:500]}")
+
+    task_id = created.json().get("id")
+    if not task_id:
+        raise SystemExit(f"unexpected submit response: {created.text[:500]}")
+    print("task_id:", task_id)
+
+    delay = 5.0
+    deadline = time.time() + 20 * 60  # 总等待上限 20 分钟，可按实际任务耗时调整
+    while time.time() < deadline:
+        resp = requests.get(f"{BASE}/videos/{task_id}", headers=headers, timeout=60)
+        if resp.status_code >= 400:
+            raise SystemExit(f"poll failed: {resp.status_code} {resp.text[:500]}")
+        info = resp.json()
+        status = info.get("status")
+        print(status, info.get("progress"))
+
+        if status == "completed":
+            # 仅 llm2 的 -gl 模型/该渠道在 completed 时返回顶层 url 与 video_url。
+            # 其他视频模型可能没有这两个字段，缺失时改用 /v1/videos/{id}/content。
+            direct_url = info.get("url") or info.get("video_url")
+            if direct_url:
+                print("官方直链:", direct_url)
+                # 下载时不要把本站 Authorization 头发给官链域名；官链可能带时效签名，尽快转存。
+                # 若响应没有官链，则用 GET /v1/videos/{id}/content（需要 Bearer）兜底。
+            else:
+                print("响应没有官链；请用 GET /v1/videos/{id}/content 下载成片")
+            return
+
+        if status == "failed":
+            raise SystemExit(f"task failed: {info.get('error') or info}")
+
+        time.sleep(delay)
+        delay = min(delay * 1.5, 20.0)  # 逐次退避，降低空轮询
+
+    raise SystemExit("轮询超时；稍后可用 GET /v1/videos/{task_id} 再查，不要直接重复提交")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+运行：
+
+```bash
+export SI_VIDEO_API_KEY="sk-..."   # 分组为「视频」，或 Auto 列表包含「视频」的 Key
+python video_demo.py
+```
+
+要点：
+
+- `POST /v1/videos` 只返回任务信息（如 `id`、`status: "queued"`），不会直接返回成片。
+- 轮询到 `completed` 后，优先读取顶层 `url` / `video_url`；它们是**可选字段**，只在 llm2 的 `-gl` 模型/渠道出现，其他视频模型可能没有，需要走 `/v1/videos/{id}/content`。实际字段以模型说明和真实响应为准。
+- 官链可能带签名和时效，不要长期缓存；下载官链时不要带本站的 `Authorization` 头，避免泄漏 Key。
+- 提交视频任务不是幂等操作：超时或失败时不要直接循环重提，先查任务状态或控制台日志。更多细节见[视频任务指南](/guide/video-tasks/)、[官链视频指南](/guide/official-video-link/)、[创建视频任务](/api/video/create/)、[查询视频任务](/api/video/status/)、[获取视频内容](/api/video/content/)。

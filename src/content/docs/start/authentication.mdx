@@ -1,0 +1,97 @@
+---
+title: 鉴权与 API Key
+description: 推理 API 的鉴权方式、API Key 与控制台登录和 PAT 的区别、Key 的状态、过期、分组、IP 与模型限制，以及 401 和 403 的排查清单。
+sidebar:
+  order: 3
+---
+
+二五云SI 的公开推理 API 使用控制台签发的 **API Key** 鉴权，Key 统一以 `sk-` 开头。推理请求只认这把 Key；站点上游供应商的密钥、控制台登录会话和个人访问令牌（PAT）都不能当作推理 API Key 使用。
+
+## 在请求里携带 API Key
+
+OpenAI 兼容路径统一使用 `Authorization` 请求头：
+
+```bash
+curl -sS https://25y.si/v1/models \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+`Authorization` 的格式是 `Bearer sk-...`：`Bearer` 与 Key 之间保留一个空格，Key 前后不要带空格、引号或换行。把 Key 放进环境变量或服务端密钥管理，不要直接写进代码：
+
+```bash
+export SI_API_KEY="sk-..."
+```
+
+## 原生协议的兼容密钥头
+
+为兼容 Anthropic 和 Gemini 的原生客户端，网关在部分原生路径上也接受对应的密钥头。**这些是兼容入口，不是通用鉴权方式**；不确定时一律使用 `Authorization: Bearer`。
+
+| 路径或客户端 | 可用的密钥携带方式 | 说明 |
+| --- | --- | --- |
+| `/v1/chat/completions`、`/v1/responses`、`/v1/videos` 等 OpenAI 兼容路径 | `Authorization: Bearer sk-...` | 推荐且是通用主路径。 |
+| Anthropic Messages：`POST /v1/messages` | `x-api-key: sk-...` 或 `Authorization: Bearer sk-...` | Claude 客户端常用 `x-api-key` 并同时发送 `anthropic-version`。两个只保留一种凭证，不要同时配置 `ANTHROPIC_API_KEY` 和 `ANTHROPIC_AUTH_TOKEN`。 |
+| 模型列表：`GET /v1/models` | `Authorization: Bearer sk-...`；兼容 Anthropic 时可用 `x-api-key` + `anthropic-version` | 普通列表用 Bearer 即可；带 `x-api-key` 和 `anthropic-version` 时会返回 Anthropic 风格的模型对象。 |
+| Gemini 原生：`/v1beta/models/...` | `x-goog-api-key: sk-...`、查询参数 `?key=sk-...` 或 `Authorization: Bearer sk-...` | 兼容 Gemini 原生客户端；三种方式任选其一，网关也接受通用的 Bearer。URL 里的 `key` 可能被访问日志或代理记录，能用请求头时优先用 `x-goog-api-key`。 |
+
+:::caution[不要使用上游供应商的 Key]
+调用二五云SI 时，Key 必须是二五云SI 控制台签发的 `sk-...`。不要把 OpenAI、Anthropic、Google 等上游供应商的 API Key 填进本服务的客户端配置。
+:::
+
+## API Key 与面板登录、PAT 的区别
+
+| 凭据 | 用途 | 能否用于推理 API |
+| --- | --- | --- |
+| **API Key**（`sk-...`） | 调用 `/v1` 推理接口、查询模型列表；在控制台的 API 密钥页创建和管理。 | **能**，这是唯一用于推理的凭据。 |
+| **控制台登录会话**（浏览器登录、Cookie） | 登录 [25y.si/console](https://25y.si/console) 管理密钥、余额与用量。 | 不能，不要把它当作 `api_key`。 |
+| **个人访问令牌（PAT）** | 供脚本或第三方工具访问控制台/管理类 API 的访问令牌，在安全设置中管理。 | 不能，不要填到推理客户端的 `api_key`/`base_url` 配置中。 |
+
+`GET https://25y.si/api/pricing` 是公开只读定价数据，不需要 API Key，也不能用它验证 Key 是否有效。验证一把 Key 最简单的方法是请求 `GET /v1/models`：返回 `200` 且有 `data` 数组，说明 Key 本身通过了鉴权。
+
+## Key 的状态与各项限制
+
+控制台里一把 Key 可能受以下设置影响。排查「Key 为什么调不通」时按这张表逐项核对：
+
+| 项目 | 行为与检查点 |
+| --- | --- |
+| **状态** | Key 被禁用、删除或处于不可用状态时，请求返回 `401`。先确认这把 Key 是启用状态。 |
+| **过期时间** | Key 可以设置到期时间或永不过期。已过期的 Key 返回 `401`，需要在控制台延长有效期或新建 Key。 |
+| **Key 额度** | Key 可以限制为固定额度或无限额度。有限额度用尽时，Key 可能被标记为耗尽并返回 `401`（表现为 Key 无效）；在控制台调整额度或新建 Key 后再试。**注意区分 Key 自身的额度与账户余额**。 |
+| **账户余额 / 订阅额度** | 账户余额或订阅额度不足时，推理请求通常返回 `403`，错误码可能是 `insufficient_user_quota` 或 `pre_consume_token_quota_failed`。这类问题与 Key 是否有效无关，需要到控制台充值或检查订阅。 |
+| **分组权限** | Key 的分组必须在当前账号可用的分组范围内，且分组仍然有效；否则鉴权阶段即返回 `403`。Key 使用 `auto` 时，模型是否可用取决于该 Key 的 Auto 分组列表；列表为空时才会沿用站点全局 Auto 链。目标分组不在列表里时，模型通常表现为不可用（`404`/`503 model_not_found`），而不是 `403`。 |
+| **IP 限制** | Key 可以配置允许的 IP 或网段白名单。请求的出口 IP 不在列表中，或网关无法解析客户端 IP 时，返回 `403`。服务器、容器或代理环境请确认实际出口 IP 与白名单一致。 |
+| **模型限制** | Key 可以开启模型限制，只允许调用指定的模型。未在允许范围内的模型返回 `403`，错误信息会指出该 Key 无权访问该模型；模型列表也会隐藏不允许的模型。 |
+
+:::tip[先看模型列表再查余额]
+同一把 Key 请求 `GET /v1/models` 能返回 `200`，只能说明鉴权通过，不代表账户余额足够、也不代表某个模型就在 Key 的分组里。模型是否可调用还要看 Key 的分组、模型限制与站点上架情况。
+:::
+
+## 401 与 403 排查
+
+先用同一把 Key 请求一次模型列表，把问题分成「Key 本身有问题」和「Key 有效但被限制」两类：
+
+```bash
+curl -i https://25y.si/v1/models \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+- **返回 `401`**：Key 本身未通过鉴权。依次检查：
+  1. 请求头是否为 `Authorization: Bearer sk-...`，`Bearer` 后是否只有一个空格。
+  2. 复制 Key 时是否带上了尾部空格、换行或引号；建议从控制台重新复制。
+  3. Key 是否被禁用、删除、过期，或 Key 的固定额度已经耗尽。
+  4. 如果直连返回 `401`，不要把 Key 发到公开渠道排障；先在本机或可信服务端环境复测。
+- **返回 `200`，但调用具体模型失败**：Key 有效。继续检查：
+  1. 错误码是 `model_not_found`（`404` 或 `503`）：模型 ID 拼写错误，或该模型不在 Key 的分组 / Auto 列表里；在[模型列表](/api/models/list-models/)和[定价页](https://25y.si/pricing)核对。
+  2. 错误码是 `insufficient_user_quota` 或 `pre_consume_token_quota_failed`（`403`）：账户余额或订阅额度不足。
+  3. `403` 且提示模型无权访问：Key 开启了模型限制，把目标模型加入允许列表。
+  4. `403` 且提示 IP 不在允许列表：在 Key 上补充正确的出口 IP/CIDR，或关闭 IP 限制后重试。
+- **返回 `403`**：Key 可能有效，但被分组、IP、账号状态或模型限制拦住。结合响应体的 `error.code` 与 `error.message` 判断；若文案是分组不可用或分组已弃用，检查 Key 的分组设置和 Auto 分组列表。
+
+排查时请记录：时间、请求路径、模型 ID、Key 所属分组、HTTP 状态码、响应体前几百字，以及响应头里的 request id。更多错误结构与重试边界见[错误响应与限流](/start/errors-and-rate-limits/)。
+
+## 不要泄露 API Key
+
+- **只放在服务端**：API Key 只能出现在你的后端服务、可信的本地脚本或密钥管理系统中。浏览器、移动端安装包、公开的前端仓库都会暴露 Key；需要从前端调用时，经你自己的后端代理转发。
+- **不要提交到仓库或粘贴到公开内容**：包括代码、截图、聊天记录、工单、日志和前端页面。日志里对 `Authorization`、`x-api-key`、`x-goog-api-key` 与 URL 查询参数做脱敏。
+- **不要发给第三方域名**：调用二五云SI 推理接口时才携带本站 Key；下载官方直链、访问其他站点时不要带 `Authorization: Bearer $SI_API_KEY`。
+- **按用途拆 Key，最小权限**：不同项目、不同分组各用一把 Key；需要时启用模型限制、IP 白名单、有限额度或过期时间。定期在控制台检查使用记录与 Key 状态。
+- **怀疑泄露立即处理**：在控制台禁用或删除旧 Key，创建新 Key 替换，并检查用量日志是否有异常调用。

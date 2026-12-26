@@ -1,0 +1,249 @@
+---
+title: 官链视频说明
+description: 了解 llm2 渠道 -gl 官链视频模型：完成响应中的 url/video_url 是什么、如何直接下载官方签名直链、为何仍通过本站鉴权与计费，以及官链失效时用 /content 代理兜底。
+sidebar:
+  order: 7
+---
+
+## 什么是官链
+
+“官链”是指视频生成任务完成后，由上游直接返回的**官方签名下载直链**。在二五云SI 中，llm2 上游渠道会对 `-gl` 系列视频模型在任务完成时返回这类直链；本站通过标准视频任务响应中的 `url` 与 `video_url` 字段原样转发，不修改、不二次签名，也不把链接内容重新托管。
+
+因此，官链模型与普通视频模型的区别只体现在**完成后的取片方式**：
+
+- 创建任务、轮询状态仍然调用本站的 `POST /v1/videos` 与 `GET /v1/videos/{task_id}`，使用本站 API Key 鉴权；
+- 模型生成任务仍然由本站计价与扣费；
+- 任务完成后，如果响应带有官链，你的服务可以直接从官方域名下载视频文件，无需经过本站服务器中转；
+- 官链是**渠道级字段**，不是 OpenAI Video API 的通用字段，也不是所有视频模型或渠道都具备的能力。
+
+:::note[官链不是“绕过网关”]
+使用官链只意味着“下载成片”这一步可以直连官方地址。提交、查询、计费与账号权限都仍然发生在二五云SI 网关上；不要因为拿到了官链就认为不再需要本站鉴权或不再计费。
+:::
+
+## 当前支持范围
+
+官链能力由 **llm2 渠道上带 `-gl` 后缀的视频模型**提供。当前线上已确认上架的官链视频模型示例是 `happywan-480p-gl`；llm2 的其它 `-gl` 视频模型（如 `happywan-720p-ref-gl` 等）可能随站点上架情况出现，但**具体是否上架、属于哪个分组、支持哪些字段、时长范围与价格，均以[模型列表](/api/models/list-models/)与[模型定价数据](/api/models/pricing/)为准**，本页不承诺完整清单与在售状态。
+
+`-gl` 只是命名上的识别特征，是否真正返回官链最终取决于**该模型在调用时的实际响应是否包含 `url` 或 `video_url`**。其它视频模型、非 llm2 渠道或普通渠道不属于官链范围，其完成响应不保证包含这两个字段。
+
+| 场景 | 完成响应是否可能带 `url`/`video_url` | 取片方式 |
+| --- | --- | --- |
+| llm2 `-gl` 官链模型，任务 `completed` | 可能返回；`url` 与 `video_url` 通常同时存在且内容相同 | 优先直连官链下载；失败时用 `/content` 兜底 |
+| 其它视频模型或非官链渠道 | 不保证，通常没有 | 使用 `GET /v1/videos/{task_id}/content` 代理下载 |
+| 任务仍在 `queued` / `in_progress` | 没有成片链接 | 继续轮询，不要尝试拼接或猜测链接 |
+| 任务 `failed` | 不应有可用成片链接 | 停止轮询，按失败原因处理 |
+
+调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点、并核对分组。当前已确认的 `happywan-480p-gl` 要求显式传入 4–45 的整数 `seconds`；其它 `-gl` 模型的要求以其模型说明为准，不要假设全部相同。
+
+## 完整调用流程
+
+下面以当前在售的官链模型 `happywan-480p-gl` 为例。只需要使用本站返回的任务 ID（形如 `task_xxx`）；上游内部任务 ID 由本站保存，不需要也不应该由你传入。
+
+### 1. 创建任务
+
+```bash title="curl · 提交官链视频任务"
+curl -sS https://25y.si/v1/videos \\
+  -H "Authorization: Bearer $SI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "happywan-480p-gl",
+    "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
+    "seconds": 4
+  }'
+```
+
+返回任务对象，初始 `status` 为 `queued`：
+
+```json title="创建响应（示意）"
+{
+  "id": "task_xxx",
+  "object": "video",
+  "model": "happywan-480p-gl",
+  "status": "queued",
+  "progress": 0,
+  "created_at": 1760000000
+}
+```
+
+参考图、画幅等可选字段是否支持、用什么字段名，取决于所选官链模型的当前说明。上例只使用最小字段集合，便于先跑通流程。
+
+### 2. 轮询到 `completed`
+
+```bash title="curl · 查询官链任务"
+curl -sS "https://25y.si/v1/videos/TASK_ID" \\
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+状态取值为 `queued`、`in_progress`、`completed`、`failed`。只有 `completed` 才可能带回官链。`progress` 仅作展示，不要用 `progress == 100` 代替状态判断。
+
+官链模型完成时的响应可能如下（所有链接与数值均为占位示意）：
+
+```json title="completed 响应（官链插件示意）"
+{
+  "id": "task_xxx",
+  "object": "video",
+  "model": "happywan-480p-gl",
+  "status": "completed",
+  "progress": 100,
+  "created_at": 1760000000,
+  "completed_at": 1760000227,
+  "url": "https://<上游签名域名>/<路径>?<签名参数>",
+  "video_url": "https://<上游签名域名>/<路径>?<签名参数>"
+}
+```
+
+字段说明：
+
+| 字段 | 说明 |
+| --- | --- |
+| `url` | 上游返回的官方签名直链，可能不存在。 |
+| `video_url` | 上游返回的官方签名直链，可能不存在；与 `url` 通常是同一条链接。 |
+| `completed_at` | 完成时间（Unix 秒）；任务完成后出现。 |
+| `error` | 任务失败时可能出现，包含 `code` 与 `message`；不要在失败任务上寻找官链。 |
+| `seconds` | 部分插件可能返回成片时长（字符串形式）；不是所有模型都返回。 |
+
+`url` 与 `video_url` 都是可选字段。上游可能只返回其中一个，也可能两个都返回且值相同；代码应写成 `official = info.get("url") or info.get("video_url")`，并在两者都为空时走 `/content` 兜底。
+
+:::caution[域名与链接仅为示意]
+上游官方直链的域名由上游决定，常见的示例形如 `*.jianying.com` 的签名子域名，但本站不保证固定域名，也不承诺链接长期有效。必须以响应中实际返回的完整 URL 为准；不要把文档或示例中的占位域名硬编码到客户端。任何真实的官链、任务 ID 与签名参数都不应出现在公开文档、仓库或日志中。
+:::
+
+### 3. 直接下载官链
+
+拿到 `url` 或 `video_url` 后，直接向该 HTTPS 地址发起 GET 请求即可，**不要携带本站的 `Authorization` 请求头**：
+
+```bash title="curl · 直接下载官方直链（URL 为占位，替换为实际返回值）"
+curl -L --fail --retry 3 --retry-delay 2 \\
+  -o official-video.mp4 \\
+  "https://<上游返回的签名域名>/<路径>?<签名参数>"
+```
+
+```python title="Python · 优先官链、失败则 /content 兜底"
+import os
+import time
+import requests
+
+BASE = "https://25y.si/v1"
+API_KEY = os.environ["SI_API_KEY"]
+TASK_ID = "task_xxx"   # 替换为提交后返回的实际任务 ID
+
+# 1) 任务已完成时查询并读取可选官链（完整轮询见 cookbook 示例）
+info = requests.get(
+    f"{BASE}/videos/{TASK_ID}",
+    headers={"Authorization": f"Bearer {API_KEY}"},
+    timeout=(10, 60),
+).json()
+if info.get("status") != "completed":
+    raise RuntimeError(f"任务尚未完成或失败: {info.get('status')}")
+
+official = info.get("url") or info.get("video_url")
+saved = False
+
+# 2) 官链在第三方域名：不要携带本站 Authorization
+if official:
+    try:
+        with requests.get(official, stream=True, timeout=(10, 120)) as r:
+            if r.ok and not r.headers.get("Content-Type", "").lower().startswith(("application/json", "text/")):
+                with open("official-video.mp4", "wb") as f:
+                    for chunk in r.iter_content(chunk_size=1 << 16):
+                        if chunk:
+                            f.write(chunk)
+                saved = True
+    except requests.RequestException:
+        saved = False
+
+# 3) 官链缺失、过期或下载失败：走本站 /content 代理
+if not saved:
+    with requests.get(
+        f"{BASE}/videos/{TASK_ID}/content",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        stream=True,
+        timeout=(10, 120),
+    ) as r:
+        r.raise_for_status()
+        with open("official-video.mp4", "wb") as f:
+            for chunk in r.iter_content(chunk_size=1 << 16):
+                if chunk:
+                    f.write(chunk)
+```
+
+下载时的注意事项：
+
+- **尽快转存**：官链通常带签名与时效参数，也可能因上游清理而失效。请下载后立即写入自己的对象存储、媒体库或 CDN，不要将官链直接长期保存在数据库或前端页面中。
+- **按敏感信息处理链接**：签名 URL 本身可能携带访问凭证。不要把它粘贴到公开文档、工单、聊天记录、错误日志或埋点中；如果需要异步通知，只保存任务 ID。
+- **下载请求不需要本站 Key**：官链位于第三方域名，带本站 `Authorization` 会把 API Key 泄露给外部。同理，不要使用会向第三方重定向目标转发本站鉴权头的函数或调试工具。
+- **校验拿到的是视频**：检查 HTTP 状态码、`Content-Type`（通常为 `video/mp4`）与文件头（MP4 文件通常在开头包含 `ftyp` 标记），而不只是看扩展名或响应体非空。若上游返回错误 JSON 或 HTML 登录页，应当作下载失败处理，改用 `/content`。
+- **不要反复重试失效链接**：官链返回 `403`、`404`、`410` 或超时，通常说明签名过期、被清理或网络失败；继续重试同一链接没有意义，直接转用 `/content` 兜底。
+
+完整的可运行脚本（提交、轮询、退避、官链下载与 `/content` 兜底）见[官链视频完整示例](/cookbook/video-official-link/)。
+
+### 4. `/content` 代理兜底
+
+无论模型是否为官链模型，只要任务已经 `completed`，都可以用本站的内容代理取片：
+
+```bash title="curl · 通过本站 /content 下载（需要本站 API Key）"
+curl -L --fail -o fallback-video.mp4 \\
+  "https://25y.si/v1/videos/TASK_ID/content" \\
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+| 对比项 | 官方直链 `url`/`video_url` | 本站 `/content` |
+| --- | --- | --- |
+| 是否一定返回 | 仅官链模型/渠道且上游提供时 | 所有已完成且产物未过期的插件视频任务可用 |
+| 域名与鉴权 | 上游官方域名，使用签名，不需要本站 Key | `25y.si`，需要 Bearer API Key，只允许访问自己的任务 |
+| 传输路径 | 直连官方存储 | 本站向上游取流并转发 |
+| 时效 | 带签名，可能很快过期或被清理 | 依赖上游产物与平台保留策略，上游清理后同样不可用 |
+| 适用场景 | 尽快下载、转存、播放 | 官链缺失或失效时的兜底；统一由本站鉴权与审计 |
+
+`/content` 支持 `GET` 与 `HEAD`，并转发 `Range` 等请求头；详细行为、响应头与错误见[下载视频](/api/video/content/)。如果 `/content` 返回 `410 artifact_gone` 或 `404`，通常说明上游成片已不可取，需要重新生成任务（重新生成会产生新的费用）。
+
+## 请求仍走本站鉴权与计费
+
+| 操作 | 是否经过本站 | 鉴权方式 | 是否产生生成费用 |
+| --- | --- | --- | --- |
+| `POST /v1/videos` 创建任务 | 是 | 本站 Bearer API Key | 是：按模型规则（按秒或按次）扣费与结算 |
+| `GET /v1/videos/{task_id}` 轮询 | 是 | 本站 Bearer API Key | 否（查询本身不另计生成费） |
+| 直连官链下载成片 | 否 | 上游签名 URL，勿带本站 Key | 否：成片已在生成任务中计费 |
+| `GET /v1/videos/{task_id}/content` | 是 | 本站 Bearer API Key | 否：属于已生成成片的下载/兜底 |
+
+计费注意：
+
+- 生成任务的单价、计费模式、可用分组与在售状态以[模型定价数据](/api/models/pricing/)、模型页和实际账单为准，本页不写死任何价格。
+- 官链模型并不会因为“直链下载”而免除生成费用；提交、重复提交、重新生成都会按模型规则产生费用。
+- 任务失败或超时是否退款、如何结算，以平台规则与账单为准；不要用下载成功与否推断是否计费。
+- 不要把官链当作用量凭证去对账；对账请以任务 ID、控制台账单与服务端记录为准。
+
+## 常见问题
+
+**为什么任务 `completed` 却没有 `url`/`video_url`？**
+
+可能不是 llm2 的 `-gl` 官链模型、渠道未返回官链、或该模型仅支持 `/content` 取片。`url`/`video_url` 是可选扩展字段，缺失属于正常情况，直接使用 `/content`。
+
+**`url` 和 `video_url` 应该用哪个？**
+
+两者通常相同；优先取非空的一个即可，例如 `info.get("url") or info.get("video_url")`。如果两个都存在但值不同，以实际返回为准，不要自行拼接或修改参数。
+
+**直链域名是固定的吗？**
+
+不是。文档只说明常见示例形如 `*.jianying.com` 的签名地址，实际域名与路径由上游返回，可能随上游调整；客户端必须以响应中的完整 URL 为准，不要硬编码域名或路径。
+
+**能用官链直接做网站视频源吗？**
+
+不建议。链接带签名且可能过期，公开暴露还会泄露签名。应尽快下载到自己的存储，再由自己的 CDN 或媒体服务对外提供访问。
+
+**使用官链需要向官方域名发送 API Key 吗？**
+
+不需要。官链凭签名访问，不会使用本站 Key；请不要携带本站 `Authorization` 头，避免凭证泄露到第三方。
+
+**官链失效了怎么办？**
+
+先尝试 `GET /v1/videos/{task_id}/content` 兜底（需要本站 Key，且任务已完成）。若 `/content` 也返回 `410`/`404`，说明成片已不可取，只能重新生成任务。
+
+## 相关链接
+
+- [视频生成异步任务](/guide/video-tasks/)：完整流程、状态机、轮询退避与计费原则。
+- [官链视频完整示例](/cookbook/video-official-link/)：curl 与 Python 的可复制完整脚本。
+- [创建视频](/api/video/create/)：提交字段、multipart、响应结构。
+- [查询视频](/api/video/status/)：状态与字段，含官链字段说明。
+- [下载视频](/api/video/content/)：`/content` 代理流、Range 与错误码。
+- [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)、[模型与分组](/start/models-and-groups/)：确认当前可用的 `-gl` 模型与分组权限。

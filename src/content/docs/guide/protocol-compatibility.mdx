@@ -1,0 +1,189 @@
+---
+title: 协议与端点选择
+description: 对比 OpenAI Chat Completions、Responses、Claude Messages 与 Gemini 原生协议，说明鉴权差异、流式格式、工具与多模态字段、转换边界和常见错误，帮助选择正确入口。
+sidebar:
+  order: 4
+---
+
+二五云SI（25y.si）在同一域名下提供多种 API 协议入口，它们共享同一套 API Key、分组、模型与额度。你不需要为不同协议分别注册账号，但**需要让请求协议、模型与渠道能力三者匹配**：同一个 Key 能调用哪些协议，取决于当前分组的模型列表以及模型背后渠道实际支持的协议。
+
+本页帮助你回答三个问题：
+
+1. 我的客户端或 SDK 应该使用哪个端点？
+2. 不同协议的鉴权、请求字段与流式格式有哪些差异？
+3. 当模型与请求协议不一致时，网关会怎么转换，哪些能力可能丢失，出错时如何排查？
+
+## 端点总览
+
+| 协议 / 接口 | 方法与路径 | 请求格式核心 | 典型客户端与场景 |
+| --- | --- | --- | --- |
+| OpenAI Chat Completions | `POST /v1/chat/completions`；另保留旧式 `POST /v1/completions` | `model`、`messages`、`stream`、`tools` | OpenAI SDK、Cherry Studio、Cursor、LangChain、Dify 等绝大多数第三方工具；兼容面最广。 |
+| OpenAI Responses | `POST /v1/responses`；`POST /v1/responses/compact`；`GET /v1/responses/{response_id}`；WebSocket `GET /v1/responses` | `model`、`input`、`instructions`、`max_output_tokens`、`tools` | Codex CLI、原生使用 Responses API 的 Agent 与工具、需要 Responses 事件模型的客户端。 |
+| Claude Messages | `POST /v1/messages` | `model`、`max_tokens`、`messages`、顶层 `system`、`tools` | Anthropic 官方 SDK、Claude Code 以及其他 Anthropic 格式客户端。 |
+| Gemini 原生 | `POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent?alt=sse`、`:embedContent`、`:batchEmbedContents`；`GET /v1beta/models` | `contents`、`parts`、`systemInstruction`、`generationConfig`、`tools` | 使用 Gemini 原生请求格式的客户端与 SDK。仅部分 Gemini 模型与分组支持。 |
+| 模型列表 | `GET /v1/models`、`GET /v1beta/models`、`GET /v1beta/openai/models` | 无请求体 | 查询当前 Key 可用的模型、检查 `supported_endpoint_types`。 |
+| Embeddings / Rerank | `POST /v1/embeddings`、`POST /v1/rerank` | 专用结构（`input` / `query` + `documents`） | 向量检索与重排；只对相应模型与渠道可用，不参与四协议互转。 |
+
+:::caution[几个容易误判的入口]
+- `/v1beta/openai/` 下只注册了 `GET /v1beta/openai/models`（OpenAI 格式模型列表），**不存在** `/v1beta/openai/chat/completions`、`/v1beta/openai/embeddings` 等转发路径。需要 OpenAI 格式调用 Gemini 模型时，请使用 `POST https://25y.si/v1/chat/completions`。
+- `POST /v1/messages/count_tokens` 与 `POST /v1beta/models/{model}:countTokens` 均**未实现**，请勿调用。
+- `GET /v1/responses` 用于 Responses 的 WebSocket 升级，`GET /v1/responses/{response_id}` 用于取回已保存的响应；创建响应请使用 `POST /v1/responses`。Responses 的内置转发链路不接受 `background: true`，同步与流式用法详见 [Responses API](/api/text/responses/)。
+:::
+
+### 如何确认某个模型支持哪些协议
+
+1. **先看模型列表**：调用 `GET /v1/models`（`Authorization: Bearer`），或查看控制台模型列表。只有当前 Key 所属分组启用、且满足计费可见性规则的模型才会出现。
+2. **关注 `supported_endpoint_types` 字段**：`GET /v1/models` 返回的每个模型带有该字段，用于提示其渠道默认支持的入口类型。常见取值与含义如下：
+
+   | 取值 | 对应入口 |
+   | --- | --- |
+   | `openai` | OpenAI Chat Completions（`/v1/chat/completions`，以及通过转换使用其他兼容入口） |
+   | `openai-response`、`openai-response-compact` | OpenAI Responses 与 Responses 压缩接口 |
+   | `anthropic` | Claude Messages（`/v1/messages`） |
+   | `gemini` | Gemini 原生生成协议（`/v1beta/models/...`） |
+   | `embeddings` | 向量接口（`/v1/embeddings`） |
+   | `jina-rerank` | 重排接口（`/v1/rerank`） |
+   | `image-generation`、`openai-video`、`deepseek-tools-*` 等 | 对应图像、视频或工具专用接口 |
+
+   在站点当前公开的模型清单中，Claude 系列模型同时标注 `anthropic` 与 `openai`，Gemini 4 系列模型同时标注 `gemini` 与 `openai`，其他对话模型多标注 `openai`。这说明：**原生协议入口主要面向对应厂商的模型；OpenAI Chat 是覆盖面最广的公共入口**。
+3. **把该字段当作提示，而不是唯一保证**：`supported_endpoint_types` 反映渠道类型的默认声明，不能覆盖所有运行时适配细节（例如某些向量或重排渠道不会单独标注端点类型）。模型是否真正可用，还受分组、渠道配置与上游能力影响。最可靠的做法是用最小请求实测一次。
+4. **不存在的模型不会因为“协议支持”而凭空出现**：如果模型 ID 拼错、不在当前分组，或令牌的模型限制排除了它，请求会以模型不存在或没有可用渠道失败。
+
+## 鉴权方式差异
+
+| 入口 | 支持的凭证传递方式 | 说明 |
+| --- | --- | --- |
+| `/v1/chat/completions`、`/v1/completions`、`/v1/responses`、`/v1/responses/compact`、`/v1/embeddings`、`/v1/rerank` | `Authorization: Bearer sk-...` | 统一使用 Bearer。 |
+| `/v1/messages` | `Authorization: Bearer sk-...` 或 `x-api-key: sk-...` | 两种都支持；两者同时出现时 `x-api-key` 优先。`anthropic-version` 在网关侧不是必填头，转发到 Claude 渠道时未传会默认补 `2023-06-01`；`anthropic-beta` 会合并透传。 |
+| `/v1beta/models` 及其下的生成、流式、向量路径 | `x-goog-api-key: sk-...`、查询参数 `?key=sk-...` 或 `Authorization: Bearer sk-...` | 推荐使用 `x-goog-api-key`；查询参数形式会把密钥暴露在 URL 与日志中。同时传多种凭证时，网关优先采用 `x-goog-api-key`，其次是查询参数 `key`，最后才用 `Authorization`。 |
+| `GET /v1/models` | `Authorization: Bearer sk-...`；另外会读取 `x-api-key`、`x-goog-api-key`、`?key=` | 列表格式随请求头变化：带 `x-api-key` 且带 `anthropic-version` 时返回 Anthropic 格式；带 `x-goog-api-key` 或 `?key=` 时返回 Gemini 格式；否则返回 OpenAI 格式。 |
+| `GET /v1beta/models` | 同 Gemini 原生路径 | 固定返回 Gemini 列表格式。 |
+| `GET /v1beta/openai/models` | Bearer，或 Gemini 风格的 `x-goog-api-key` / `?key=` | 返回 OpenAI 风格列表。 |
+
+:::tip[统一原则]
+- 所有入口的 `sk-...` 都是**二五云SI 控制台签发的 API Key**，不是 OpenAI、Anthropic 或 Google 的官方 Key。
+- 每个请求只选一种凭证传递方式，避免多个 Key 混用时取到错误的那个。
+- 无论请求头还是查询参数，都不要把真实 Key 写进前端代码、公开仓库或截图；生产环境通过服务端环境变量或密钥管理服务读取。
+:::
+
+## 四种文本协议的字段与流式差异
+
+| 维度 | OpenAI Chat Completions | OpenAI Responses | Claude Messages | Gemini 原生 |
+| --- | --- | --- | --- | --- |
+| 请求入口 | `POST /v1/chat/completions` | `POST /v1/responses` | `POST /v1/messages` | `POST /v1beta/models/{model}:generateContent` |
+| 对话主体 | `messages` 数组 | `input`（字符串或输入项数组） | `messages` 数组 | `contents` 数组，元素含 `role` 与 `parts` |
+| 系统提示 | `messages` 中 `system` / `developer` 角色消息 | 顶层 `instructions`，或输入中的系统/开发者项 | 顶层 `system` 字段 | 顶层 `systemInstruction` |
+| 角色约定 | `system`、`developer`、`user`、`assistant`、`tool` | 输入项类型（如 `message`、`function_call_output`）与角色 | 仅 `user` / `assistant`；系统提示单独放 `system` | `user` / `model` |
+| 最大输出 | `max_tokens` 或 `max_completion_tokens`（随模型） | `max_output_tokens` | `max_tokens`（Anthropic 要求；网关在转发 Claude 渠道时会补默认值，建议显式设置） | `generationConfig.maxOutputTokens` |
+| 工具定义 | `tools[].function` 含 `name`、`description`、`parameters` | `tools[]` 支持函数工具、自定义工具与部分托管工具 | `tools[]`，自定义工具用 `name`、`description`、`input_schema` | `tools[].functionDeclarations`（含 `name`、`description`、`parameters`）及内置工具 |
+| 工具调用表示 | 助手消息的 `tool_calls`；结果用 `role: "tool"` 消息回传 | `output[]` 中的 `function_call` 等项；结果作为 `function_call_output` 输入项回传 | 内容块 `tool_use`；结果用 `tool_result` 块放在下一条 `user` 消息中 | `parts` 中的 `functionCall`；结果用 `functionResponse` 作为新的 `user` 内容回传 |
+| 图片与文件输入 | `messages[].content` 内容块（如 `text`、`image_url`） | 输入项（如 `input_text`、`input_image`、`input_file`） | 内容块 `image`（`source` 为 base64 或 URL）、`document` 等 | `parts` 中的 `inlineData`、`fileData`、`text` |
+| 推理 / 思考配置 | `reasoning_effort` 或模型特有的推理参数 | `reasoning.effort` 等 | `thinking` 对象（`type`、`budget_tokens` 等） | `generationConfig.thinkingConfig`（`thinkingBudget`、`thinkingLevel`、`includeThoughts`） |
+| 非流式结果读取 | `choices[].message`、`finish_reason`、`usage` | `output[]`、`status`、`usage` | `content[]`、`stop_reason`、`usage` | `candidates[].content.parts`、`finishReason`、`usageMetadata` |
+| 流式格式 | `data: {...}`，分片为 `chat.completion.chunk`；以 `data: [DONE]` 结束 | 带 `event:` 命名的事件流，如 `response.created`、`response.output_text.delta`、`response.completed`、`response.failed` | 带 `event:` 命名的事件流：`message_start`、`content_block_start`、`content_block_delta`、`content_block_stop`、`message_delta`、`message_stop`，以及 `ping`、`error` | 只有 `data: {...}` JSON 分片（结构同非流式响应），无事件名、无 `[DONE]`；以 `finishReason` 或流结束为终止 |
+| 错误体风格（进入转发后） | `{"error":{"message","type","param","code"}}` | 同左（OpenAI 风格） | `{"type":"error","error":{"type","message"}}` | OpenAI 风格 `{"error":{...}}`（上游 Google 错误会被转换） |
+
+补充说明：
+
+- **流式格式跟随入口协议**，而不是上游渠道协议。例如用 Chat Completions 调用一个 Gemini 模型，客户端收到的仍是 OpenAI 风格的 `chat.completion.chunk` 与 `data: [DONE]`；用 Claude Messages 调用 OpenAI 渠道模型，收到的仍是 `message_start`、`content_block_delta` 等 Anthropic 事件。
+- **终止标记不同**：Chat 看 `data: [DONE]`；Responses 看 `response.completed`（或 `response.failed`）；Claude Messages 看 `message_stop`；Gemini 原生看 `finishReason` 或连接关闭。不要用同一种结束判断去解析所有协议。
+- **保活注释**：Claude 流式响应与其他 SSE 链路中可能插入以 `:` 开头的注释行（例如 `: PING`），客户端应忽略并非数据行的事件。
+- **鉴权阶段的错误**：缺少 Key、Key 无效、IP 限制或分组无权等发生在进入转发前的错误，统一返回 OpenAI 风格的 `{"error":{"message":"...","type":"new_api_error","code":"..."}}`，即使是 `/v1/messages` 或 Gemini 原生入口也是如此。只有进入转发后的错误才按入口协议包装。
+- 各协议的完整请求字段、响应字段与示例见对应的 API 页面：[Chat Completions](/api/text/chat-completions/)、[Responses API](/api/text/responses/)、[Claude Messages](/api/text/messages/)、[Gemini 原生接口](/api/text/gemini/)。
+
+## 协议转换矩阵与保真度
+
+当客户端入口协议与所选模型的上游渠道协议不一致时，网关会在请求、非流式响应和流式事件三个层面做协议转换。转换层的设计目标是让四种文本协议两两可转，但**保真度不同**，并且最终能否成功仍取决于所选渠道的适配支持。
+
+下表评价的是“源协议请求 → 目标协议”的转换质量：
+
+| 源格式 \ 目标格式 | OpenAI Chat | OpenAI Responses | Claude Messages | Gemini |
+| --- | --- | --- | --- | --- |
+| **OpenAI Chat** | 原生 | 良好 | 一般 | 一般 |
+| **OpenAI Responses** | 良好 | 原生 | 一般 | 一般 |
+| **Claude Messages** | 一般 | 一般 | 原生 | 不推荐 |
+| **Gemini** | 一般 | 一般 | 不推荐 | 原生 |
+
+- **原生**：入口与上游协议一致，字段按该协议原样或接近原样传递，保真度最高。
+- **良好**：OpenAI Chat 与 Responses 之间结构接近，常用字段基本可以一一对应；适合把 Chat 客户端接到 Responses 上游，或反过来。
+- **一般**：正文文本、普通函数工具、常见图片/文件块与基础推理设置通常可以转换，但协议特有字段可能丢失、改写或降级，例如提示缓存控制、托管工具、严格 schema 细节、供应商扩展元数据、部分安全设置与 grounding 信息。
+- **不推荐**：Claude Messages 与 Gemini 之间需要经过 OpenAI Chat 中转两跳，请求与响应都在中间格式上折返，丢字段的概率更高；涉及工具调用、结构化输出、推理、多模态或提示缓存时尤其如此。Claude 模型请尽量用 Messages 入口，Gemini 模型请尽量用 Gemini 原生入口。
+
+:::caution[转换不是“全协议通用”]
+- 模型在列表中可用，不等于它支持所有协议。某个渠道若不支持当前入口协议，或未实现向量、重排转换，调用会直接返回错误，而不是自动换一种协议。
+- 跨协议调用适合“以文本对话为主、字段较标准”的场景。若业务依赖某个协议的专属能力（例如 Claude 的 `cache_control`、Gemini 的 `safetySettings` 与 `thinkingConfig`、Responses 的托管工具与状态管理），优先使用原生协议与原生渠道。
+- 上线前请对工具调用、多模态、推理与流式场景做端到端实测；不要只根据模型名称推断能力。
+:::
+
+## 工具调用、多模态与推理的转换边界
+
+### 工具调用
+
+- **普通函数工具**：四种协议之间的函数工具定义、调用和结果可以互转。客户端使用自己的协议格式定义工具，网关会按上游协议重新编码。
+- **Responses 自定义工具与命名空间工具**：发往 Chat、Claude、Gemini 上游时会转换为普通函数工具，响应返回时再按记录还原为 Responses 形状；如果上游无法表达工具语义，可能产生丢失。
+- **托管工具**：联网搜索等托管工具会按目标协议重新编码；部分托管工具在其他协议中无法表达时会被省略，并在转换诊断中记录。MCP 服务器、容器、代码解释器、计算机使用、文件搜索、图像生成等强状态或强生态能力，通常只在原生渠道与原生协议上可用。
+- **工具丢失风险**：把带有复杂工具集的 Responses 或 Claude 请求发往 OpenAI Chat 兼容上游时，最应先验证工具定义是否被完整保留，以及工具结果是否能正确回传。
+
+### 多模态输入
+
+- 图片与文件内容块可以在协议之间转换；当上游需要二进制内容而客户端只给了 URL 时，网关可能需要下载 URL 或解析 data URL，因此请使用可公网访问或上游可访问的地址，或直接使用 base64。
+- 音频、视频、PDF 之外的特殊媒体类型，以及各协议特有的质量档位、视频元数据等，转换覆盖率低于文本与图片；具体以模型与渠道支持为准。原生 Gemini 渠道对 `inlineData`、`fileData`、`mediaResolution` 的支持最完整。
+- 图像生成、语音输入输出等能力不属于文本协议互转矩阵的一部分，请使用对应的图像、音频或视频接口；输入侧的通用说明见 [多模态输入](/guide/multimodal/)。
+
+### 推理与思考设置
+
+- 不同协议的推理参数会互相映射：OpenAI 的 `reasoning_effort`、Claude 的 `thinking` 预算、Gemini 的 `generationConfig.thinkingConfig`。在转换过程中，网关可能根据目标模型调整 Claude 的 `max_tokens` 或思考预算，并对 Gemini 的思考配置做归一化；这些调整不保证与原生调用完全等价。
+- 思考内容的可见性、摘要方式与 token 计量由目标模型和上游决定，跨协议时可能表现为不同字段或被隐藏。
+- 提示缓存控制（如 Claude 的 `cache_control`、OpenAI 的缓存键或缓存保留策略）主要在同协议原生渠道生效；跨协议通常无法透传，需以最终账单为准。
+
+## 如何选择协议与端点
+
+| 你的情况 | 推荐选择 | 原因与配置要点 |
+| --- | --- | --- |
+| 使用 OpenAI SDK、Cherry Studio、Cursor、LangChain、Dify 等第三方工具，或需要在多个模型间切换 | **OpenAI Chat Completions** | 兼容面最广；`base_url` 设为 `https://25y.si/v1`。Claude、Gemini 模型也可通过本入口调用，但协议特有字段可能折损。 |
+| 使用 Codex CLI 或明确依赖 Responses API（`input`、`instructions`、Responses 事件流、托管工具）的客户端 | **OpenAI Responses** | `base_url` 为 `https://25y.si/v1`；优先选择原生支持 Responses 的模型与渠道（以模型说明与实测为准）；其他模型可尝试经转换，但需验证工具、推理与流式事件是否符合客户端预期。 |
+| 使用 Anthropic SDK、Claude Code，或依赖 `system`、内容块、`thinking`、`cache_control`、`tool_use` 等 Anthropic 语义 | **Claude Messages** | 使用 Claude 系列模型；Anthropic SDK 与 Claude Code 的 `base_url` 填 `https://25y.si`（**不带 `/v1`**，客户端会自行拼接 `/v1/messages`）。 |
+| 使用 Gemini 原生客户端，或依赖 `safetySettings`、`generationConfig.thinkingConfig`、`responseSchema`、`groundingMetadata` 等原生字段 | **Gemini 原生接口** | 路径为 `https://25y.si/v1beta/models/{model}:generateContent`（流式用 `:streamGenerateContent?alt=sse`），模型选择当前分组可用的 Gemini 模型；仅部分 Gemini 模型与分组支持。 |
+| 代码里已经全用 OpenAI 格式，但想调用 Gemini 模型 | **OpenAI Chat Completions** | 没有 `/v1beta/openai/chat/completions`；直接用 `POST /v1/chat/completions` 与 Gemini 模型名即可，网关会转换。 |
+| 需要向量检索或重排 | **Embeddings / Rerank** | 先确认模型列表中存在对应的向量或重排模型；不能用对话模型或 Chat 入口替代。详见 [Embeddings](/api/text/embeddings/) 与 [Rerank](/api/text/rerank/)。 |
+| 只想快速验证 Key 和模型是否可用 | **OpenAI Chat Completions** 或 `GET /v1/models` | 请求结构最简单、兼容面最广，适合作为排查基线。 |
+
+三条实用规则：
+
+1. **优先让“客户端协议 = 模型原生协议”**：Claude 模型配 Claude 客户端或 Chat；Gemini 模型配 Gemini 原生客户端或 Chat。只有跨协议需求明显时才依赖转换。
+2. **只换域名与密钥，不混搭请求体**：把 Anthropic 格式的请求体发到 `/v1/chat/completions`，或把 OpenAI 的 `messages` 发到 Gemini 原生接口，往往会被拒绝（400）或被错误解析；网关不会自动识别请求体属于哪种协议。
+3. **不要把 `/v1` 写两遍**：OpenAI SDK 的 `base_url` 是 `https://25y.si/v1`；Anthropic SDK / Claude Code 的 `base_url` 是 `https://25y.si`；Gemini 原生请求直接写完整路径 `https://25y.si/v1beta/models/...`。
+
+## 常见错误与排查
+
+| 现象 / 错误信息 | 常见原因 | 处理方式 |
+| --- | --- | --- |
+| `404`，路径类似 `/v1/v1/messages` 或 `/v1/v1/chat/completions` | 客户端 `base_url` 多写了一层 `/v1`（Anthropic 客户端尤其常见） | OpenAI SDK 用 `https://25y.si/v1`；Anthropic SDK / Claude Code 用 `https://25y.si`；检查客户端是否会自动拼接版本路径。 |
+| `404`，路径为 `/v1beta/openai/chat/completions` 或 `/v1beta/openai/embeddings` | 该路径未注册；`/v1beta/openai/` 下只有 `GET /v1beta/openai/models` | 改用 `POST /v1/chat/completions` 或 `POST /v1/embeddings`；Gemini 原生调用使用 `/v1beta/models/...`。 |
+| `404`，调用 `:countTokens` 或 `/v1/messages/count_tokens` | 计数/统计端点未开放 | 不要依赖这些接口；用本地 tokenizer 估算或直接调用生成接口。 |
+| `401`，`未提供令牌` / `无效的令牌` | 未携带凭证、Key 复制错误或带入了多余空格/引号、已过期、被禁用或固定额度耗尽；或对 Gemini 路径用了错误位置、对 `/v1/embeddings` 用了 `x-goog-api-key` | 确认使用控制台签发的 `sk-...`；按上面的鉴权差异表传对请求头；只保留一种凭证。 |
+| `403`，`IP 不在允许列表` / `无权访问分组` / `用户已被封禁` / 模型无权访问 / 余额不足 | Key 的 IP 白名单、令牌分组、账号状态、模型限制，或账户余额/订阅额度不足（`insufficient_user_quota`、`pre_consume_token_quota_failed`） | 在控制台核对 Key 的 IP、分组、模型限制与账户余额；详见 [鉴权与密钥](/start/authentication/) 与 [错误与限流](/start/errors-and-rate-limits/)。 |
+| `400`，`field messages is required`、`field model is required`、`messages is required`、`contents is required`、`query is empty`、`documents is empty` | 请求体与入口协议不匹配，或缺少必填字段 | 对照端点页面检查字段名：Chat/Claude 用 `messages`，Gemini 用 `contents`；确认模型名写在正确位置（Gemini 在路径中）。 |
+| `400` / `500`，`not implemented`、`does not support ... requests`、`endpoint not supported` | 模型所属渠道未实现当前协议或端点（例如对仅支持 Chat 的渠道发送 Gemini 原生请求，或对对话模型调用 embeddings/rerank） | 改用 Chat Completions，或选择 `supported_endpoint_types` 包含所需协议的原生模型；向量与重排必须使用对应模型。 |
+| `404` / `503`，`model_not_found`；或包含 `No available channel for model ... under group ...` 的网关错误 | 模型 ID 拼写不一致、模型不在当前 Key 所属分组或站点未上架，或模型已配置但当前没有可用渠道 | 用 `GET /v1/models` 核对当前可用的模型 ID 与分组；不要改写成自己猜测的名称。 |
+| `400`，`max_tokens is invalid`、`maxOutputTokens is invalid` 或上下文超限 | 输出上限超出模型限制，或单次输入过长 | 降低 `max_tokens` / `max_output_tokens` / `maxOutputTokens` 与历史消息长度；长对话可压缩上下文。 |
+| `413` 或请求体过大错误 | 单次请求超过网关或上游体积限制 | 缩短输入、拆分批量请求（向量/重排），或减少历史消息。 |
+| `429`，限流 | 触发请求次数或并发限制，或上游限流 | 查看 [错误与限流](/start/errors-and-rate-limits/)；优先遵循 `Retry-After`，退避重试并降低并发。 |
+| SSE 解析失败、回答被截断或一直等待结束 | 客户端用错了终止标记（如等 Claude 流的 `[DONE]`）、代理缓冲了 SSE、超时过短，或上游中途断流 | 按入口协议解析终止事件；关闭反向代理缓冲并设置合理的读超时；正确处理 `error` 事件或流中错误对象。 |
+
+:::note[错误体结构提示]
+对于 `/v1/messages`，进入转发后的错误为 Anthropic 结构 `{"type":"error","error":{...}}`，而鉴权、限流等中间件错误仍是 OpenAI 风格的 `{"error":{...}}`。其他入口在转发前后基本都是 OpenAI 风格错误体。排查时请优先看 HTTP 状态码与 `error.message`，不要只看 `type` 字段。
+:::
+
+## 相关链接
+
+- [Chat Completions](/api/text/chat-completions/)：OpenAI 兼容的文本对话入口。
+- [Responses API](/api/text/responses/)：Responses 格式、事件流与压缩接口。
+- [Claude Messages](/api/text/messages/)：Anthropic 格式、内容块与 Claude Code 配置。
+- [Gemini 原生接口](/api/text/gemini/)：Gemini 生成、流式与向量端点。
+- [Embeddings](/api/text/embeddings/) 与 [Rerank](/api/text/rerank/)：向量与重排接口。
+- [流式输出](/guide/streaming/)：SSE 解析、心跳与断流处理。
+- [工具调用](/guide/tool-calling/)：各协议的工具定义与调用示例。
+- [多模态输入](/guide/multimodal/)：图片、文件与媒体输入说明。
+- [SDK 与客户端](/guide/sdk-and-clients/)：常用 SDK 与客户端的接入方式。
+- [鉴权与密钥](/start/authentication/)、[模型与分组](/start/models-and-groups/)、[错误与限流](/start/errors-and-rate-limits/)、[模型列表](/api/models/list-models/)。

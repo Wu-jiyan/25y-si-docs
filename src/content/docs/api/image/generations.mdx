@@ -1,0 +1,223 @@
+---
+title: 图像生成
+description: 使用 OpenAI 兼容的 POST /v1/images/generations 根据提示词生成图片，了解 model、prompt、n、size、quality、response_format 等字段、响应结构、按张或分辨率档位计费与 curl、Python 示例。
+sidebar:
+  order: 1
+---
+
+`POST /v1/images/generations`
+
+根据提示词生成一张或多张图片。本接口兼容 OpenAI Images API 的生成端点，由二五云SI 网关转发到当前分组中支持图像生成的模型。模型可能按张固定计费，也可能按输出分辨率/质量档位动态计费，具体以模型与定价页为准。
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `POST /v1/images/generations` |
+| 接入地址 | `https://25y.si/v1/images/generations` |
+| 请求类型 | `application/json` |
+| 鉴权 | `Authorization: Bearer $SI_API_KEY`，见[鉴权](/start/authentication/) |
+| 成功响应 | HTTP 200，OpenAI 兼容的图像响应 JSON |
+| 错误响应 | HTTP 4xx/5xx 与 JSON 错误体，见「错误与注意事项」 |
+
+相关端点：对已有图片做编辑或图生图，使用 [`POST /v1/images/edits`](/api/image/edits/)；本站未开放 `/v1/images/variations`。
+
+## 鉴权
+
+```bash
+curl https://25y.si/v1/images/generations \\
+  -H "Authorization: Bearer $SI_API_KEY" \\
+  -H "Content-Type: application/json"
+```
+
+使用其他客户端时，同样以 Bearer 方式在请求头携带 API Key，不要把 Key 放进 URL 或前端代码。获取与管理 Key 见[鉴权](/start/authentication/)。
+
+## 模型支持
+
+`model` 必须是当前 API Key 所属分组已开放、且上游渠道实际支持图像生成接口的模型。可用模型、所属分组与端点类型会随站点上架情况变化，请以 [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)与模型页为准。
+
+不同模型的差异主要体现在：
+
+- 是否支持 `n` 大于 1（部分 Gemini 图像模型一次只能生成 1 张，批量需并发多次请求）；
+- `size`、`quality` 允许的取值不同；部分模型无 `size` 参数，或只接受少数固定尺寸；
+- `response_format` 是否可用及默认值不同，有的模型总是返回 URL，有的支持 `b64_json`；
+- 是否支持 `background`、`output_format`、蒙版编辑、参考图等高级能力。
+
+:::caution[示例模型名仅作协议演示]
+下文示例使用的模型名与参数组合仅用于说明字段写法，不代表所有分组都能调用该模型或该模型支持全部参数。调用前请替换为当前分组实际可用的图像模型，并核对模型页中的支持范围。
+:::
+
+## 请求体
+
+请求头需包含 `Content-Type: application/json`。常用字段如下：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `model` | string | 是 | 当前分组可用的图像生成模型。 |
+| `prompt` | string | 是 | 图像描述。语言、长度限制与是否支持负面提示由模型决定；过长的提示词可能被截断或被上游拒绝。 |
+| `n` | integer | 否 | 生成张数。取值 1–128，默认 1；并非所有模型支持大于 1，部分模型一次仅生成 1 张。请求数量会直接影响计费张数。 |
+| `size` | string | 否 | 输出尺寸，常见形式为 `1024x1024`、`1536x1024`、`1024x1536` 等，必须用字符 `x` 分隔，不能写乘号 `×`。可用取值由模型决定；不传时由模型使用默认尺寸。按分辨率档位计费的模型会用尺寸折算计费档位。 |
+| `quality` | string | 否 | 质量或分辨率档位。取值因模型而异：OpenAI 图像模型常见 `auto`、`low`、`medium`、`high`、`standard`、`hd`；部分 Gemini 图像模型（如 `gemini-nano-banana-2.1`、`gemini-nano-banana-3`）按输出分辨率计费，可使用 `1K`、`2K`、`4K` 档位（不区分大小写，如 `2K`、`4k`）。传了模型不支持的值可能被忽略或返回 400。 |
+| `response_format` | string | 否 | 响应中图片的返回形式：`url`（返回可下载的图片链接）或 `b64_json`（返回 Base64 编码的图片数据）。是否两种都支持由模型与上游决定；不传时使用模型默认行为。 |
+| `background` | string | 否 | 背景控制，例如 `transparent`、`opaque`、`auto`，仅部分图像模型支持透明背景。 |
+| `output_format` | string | 否 | 输出图片格式，例如 `png`、`jpeg`、`webp`，仅部分模型支持；支持的格式与默认值以模型为准。 |
+| `output_compression` | integer | 否 | 输出压缩质量（通常用于 JPEG/WebP 等有损格式），仅部分模型支持。 |
+| `style` | string | 否 | 风格提示，仅部分模型支持（如 `vivid`、`natural`）；其他模型可能忽略。 |
+| `user` | string | 否 | 终端用户标识，网关原样转发，用于上游的滥用监测等场景；是否生效取决于上游。 |
+| `stream`、`partial_images` | 视模型而定 | 否 | 部分模型支持流式返回中间结果；是否支持与事件格式以上游说明为准，普通模型请勿依赖。 |
+| `watermark`、`moderation`、`input_fidelity` 等 | 视模型而定 | 否 | 模型特有的扩展选项。仅在对应模型/渠道支持时生效，未支持字段可能被忽略或被上游拒绝。 |
+
+:::note[字段接受不等于上游生效]
+网关会将上述字段转发给上游，但具体模型可能读取不同的子集。未在模型说明中列出的字段不要作为稳定能力依赖。对按分辨率计费的模型，`quality` 与 `size` 同时出现时如何取档位、默认档位是什么，均以对应模型页与定价页说明为准。
+:::
+
+## 响应
+
+成功时返回 HTTP 200，结构如下：
+
+```json title="响应示例 · url 形式"
+{
+  "created": 1760000000,
+  "data": [
+    {
+      "url": "https://cdn.example.com/generated/image-1.png",
+      "revised_prompt": "A misty lake at sunrise, a small wooden boat, soft warm light."
+    }
+  ]
+}
+```
+
+```json title="响应示例 · b64_json 形式"
+{
+  "created": 1760000000,
+  "data": [
+    {
+      "b64_json": "<Base64 编码的图片数据，此处省略>"
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `created` | integer | 响应创建时间（Unix 秒）。 |
+| `data` | object[] | 生成结果数组；每个元素对应一张实际返回的图片。 |
+| `data[].url` | string | 仅当上游以 URL 形式返回时存在。链接可能有时效，下载后请转存到自己的存储。 |
+| `data[].b64_json` | string | 仅当上游以 Base64 形式返回时存在。将 Base64 解码后即为图片字节；大图会显著增加响应体积。 |
+| `data[].revised_prompt` | string | 可选。部分模型会把提示词改写或扩写后再生成，并在该字段返回实际使用的提示词；其他模型可能不返回。 |
+| `usage`、`metadata` 等 | object | 可选扩展。部分上游会额外返回 `usage`（如 token 统计）或 `metadata`，结构与是否返回取决于模型。 |
+
+注意：
+
+- 同一个 `data[]` 元素通常只会出现 `url` 或 `b64_json` 中的一种，具体取决于 `response_format` 与上游实现；客户端应同时兼容缺失，不要假设二者总是一起出现。
+- `data[]` 的长度可能小于请求的 `n`，例如生成被过滤、模型一次只能出 1 张或上游部分失败；请按实际返回逐项处理。
+- `url` 指向的托管地址可能过期或需要公开访问。不要把它当作永久资源地址直接暴露给最终用户。
+- 本页描述的是 OpenAI 兼容返回结构；个别上游可能附加额外字段，以上游实际返回为准。
+
+## 计费
+
+图像生成通常按**实际生成的图片张数**计费，但不同模型的计价维度不完全相同：
+
+- **按张固定价**：每张图片一个单价，实际计费张数通常以实际生成的图片数量为准（可能等于请求的 `n`，也可能因上游返回不同而异），重试会额外产生请求与费用。
+- **按分辨率/质量档位计价**：部分 Gemini 图像模型（如 `gemini-nano-banana-2.1`、`gemini-nano-banana-3`）按输出分辨率档位计费，例如 1K、2K、4K 单价不同。平台会依据请求中的 `quality`（如显式写成 `1K`、`2K`、`4K`）或 `size` 的像素面积折算到对应的计费档位；具体档位划分、默认档位与单价以模型页和[模型定价数据](/api/models/pricing/)为准。
+- **按 token 或混合维度**：少数模型可能按输入/输出 token 或组合维度计价，具体规则由平台配置决定。
+
+:::note[关于 `image_count`]
+在计费与日志中可能看到 `image_count` 字段，它表示本次实际用于计费的图片数量，**不是需要你在请求体里传入的字段**。通常它由 `n`（以及个别模型上游返回的实际生成数量）决定；请以账单记录为准。
+:::
+
+本页不写死任何价格、倍率或档位金额。请以[模型定价数据](/api/models/pricing/)、模型页与[模型广场](https://25y.si/pricing)的实时信息为准；分组倍率与可用范围见[模型与分组](/start/models-and-groups/)。
+
+## 示例
+
+### curl
+
+```bash title="curl · 生成图片（模型名仅作示例）"
+export SI_API_KEY="<你的二五云SI API Key>"
+
+curl https://25y.si/v1/images/generations \\
+  -H "Authorization: Bearer $SI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "gemini-nano-banana-3",
+    "prompt": "白底电商主图：磨砂铝合金咖啡杯，45 度俯拍，柔和侧光，产品级细节",
+    "quality": "2K",
+    "n": 1
+  }'
+```
+
+若模型支持按 URL 返回，响应中的 `data[0].url` 可直接下载；若模型只返回 Base64，则读取 `data[0].b64_json` 并解码保存。
+
+### Python
+
+```python title="Python · 生成图片并按 url 或 b64_json 保存"
+import base64
+import os
+
+import requests
+
+BASE = "https://25y.si/v1"
+API_KEY = os.environ["SI_API_KEY"]
+MODEL = "gemini-nano-banana-3"   # 替换为当前分组实际可用的图像模型
+
+resp = requests.post(
+    f"{BASE}/images/generations",
+    headers={
+        "Authorization": f"Bearer {API_KEY}",
+        "Content-Type": "application/json",
+    },
+    json={
+        "model": MODEL,
+        "prompt": "白底电商主图：磨砂铝合金咖啡杯，45 度俯拍，柔和侧光",
+        "quality": "2K",
+        "n": 1,
+    },
+    timeout=180,
+)
+resp.raise_for_status()
+payload = resp.json()
+
+for index, item in enumerate(payload.get("data", [])):
+    if item.get("b64_json"):
+        data = base64.b64decode(item["b64_json"])
+        open(f"image-{index}.png", "wb").write(data)
+        print(f"image-{index}.png: {len(data)} bytes")
+    elif item.get("url"):
+        image = requests.get(item["url"], timeout=60)
+        image.raise_for_status()
+        open(f"image-{index}.png", "wb").write(image.content)
+        print(f"image-{index}.png: {len(image.content)} bytes")
+    else:
+        print(f"第 {index} 项没有图片数据:", item)
+```
+
+> 不要求 OpenAI SDK 时，直接用 `requests` 即可。若使用 OpenAI SDK，可将 `base_url` 指向 `https://25y.si/v1`；`quality` 等模型特有取值可通过 `extra_body` 传入，具体以 SDK 版本与模型支持为准。
+
+## 错误与注意事项
+
+常见错误与排查方向：
+
+| HTTP 状态 / 现象 | 常见原因 | 处理建议 |
+| --- | --- | --- |
+| `400`，参数校验错误 | 缺少 `model` 或 `prompt`；`size` 使用了 `×`；`n` 超出 1–128；`quality` 或 `size` 不被该模型支持；指定了不支持的字段值。 | 按错误 `message` 修正参数；先用最小参数集测试，再逐项添加可选字段。 |
+| `400`，内容被拦截或拒绝 | 提示词触发上游内容安全策略，或上游返回审核错误。 | 调整提示词与素材；不要原样反复重试。 |
+| `401` | 未带 Key、Key 无效或已过期。 | 检查 `Authorization` 与 Key 状态。 |
+| `403` / `404` / 模型不可用 | Key 所在分组未开放该图像模型，或所选渠道不提供 `/v1/images/generations`。 | 用[模型列表](/api/models/list-models/)确认模型可见；检查 Key 分组；换用实际支持的模型。 |
+| `429` | 触发速率/并发限制或上游繁忙。 | 读取 `Retry-After`，降低并发并按指数退避重试。 |
+| `5xx` / 超时 | 网关或上游临时异常，或生成耗时超过连接超时。 | 生成请求可能已经在上游执行并计费，重试前评估重复计费风险；为客户端设置足够长的读取超时。 |
+| 响应没有 `data`、或某元素既无 `url` 也无 `b64_json` | 上游返回结构不同、内容被过滤或部分失败。 | 记录完整响应以便排查；检查 `data[]` 实际内容，必要时更换模型或调整提示词。 |
+| `url` 下载失败或过期 | 上游 `url` 有时效或需要公网访问。 | 生成后立即下载转存；优先让上游返回 `b64_json`（若模型支持）。 |
+
+补充建议：
+
+- 生成的图片数量、尺寸和质量档位会直接影响费用。批量生成前先确认单价与计费维度，避免对同一提示词自动无限重试。
+- 图片 URL 可能包含临时签名，不要将真实生成结果链接或 Base64 内容粘贴到公开文档、Issue 或日志中。
+- 使用参考图、蒙版或图生图，请改用[图像编辑](/api/image/edits/)；不同模型对多参考图、蒙版的支持差异很大。
+- 更多错误码约定见[错误响应与限流](/start/errors-and-rate-limits/)，内容输入相关说明见[多模态输入指南](/guide/multimodal/)。
+
+## 相关链接
+
+- [图像编辑](/api/image/edits/)：`POST /v1/images/edits`，上传原图、可选蒙版与提示词进行编辑。
+- [模型列表](/api/models/list-models/)：确认当前 Key 可用的模型与端点类型。
+- [模型定价数据](/api/models/pricing/)：查询图像模型的计费模式、分组与实时参考价。
+- [模型与分组](/start/models-and-groups/)：了解分组权限与模型上架范围。
+- [多模态输入指南](/guide/multimodal/)：图片、文件等输入的体积与格式注意事项。
+- [错误响应与限流](/start/errors-and-rate-limits/)：通用错误码与重试建议。

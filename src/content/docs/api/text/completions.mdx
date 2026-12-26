@@ -1,0 +1,280 @@
+---
+title: Completions（Legacy）
+description: 旧版 OpenAI 文本补全接口 POST /v1/completions 的请求字段、响应结构与示例，适用于仍支持旧版 completions 的模型。
+sidebar:
+  order: 3
+---
+
+## 接口说明
+
+`POST https://25y.si/v1/completions` 是 OpenAI 旧版文本补全（Text Completions）接口。与 Chat Completions 使用角色消息数组不同，它接收单个 `prompt` 并续写文本，响应中的 `choices` 直接给出 `text` 字段。
+
+- **方法**：`POST`
+- **URL**：`https://25y.si/v1/completions`
+- **Content-Type**：`application/json`
+- **鉴权**：`Authorization: Bearer $SI_API_KEY`，详见 [鉴权说明](/start/authentication/)。
+- **端点性质**：Legacy（旧版）。新项目应优先使用 [Chat Completions](/api/text/chat-completions/) 或 [Responses API](/api/text/responses/)。
+
+:::danger[不要默认所有模型都支持本端点]
+本端点能否成功，取决于**所选模型的上游是否仍提供旧版 `/completions` 能力**。平台虽然保留了 `/v1/completions` 路由，但不会把任意对话模型“转换成旧版补全模型”：像 `deepseek-v4-pro`、`deepseek-v4.1-flash-1214` 这类对话/推理模型的主要接口是 Chat Completions 或 Responses，直接调用本端点很可能被上游拒绝或返回错误。
+
+只有当你确认某个模型在控制台/模型文档中支持旧版文本补全时，才应使用本端点。不确定时请改用 Chat Completions，并传入一条 `user` 消息。
+:::
+
+- **适用模型与分组**：仅当前分组中实际开放并可路由到旧版 completions 上游的模型；没有可用渠道时返回 `503` 与 `model_not_found` 类错误。
+- **示例模型名**：下文的 `your-completion-model` 是占位符，请替换为你所在分组中确实支持本端点的模型名。不要直接照搬为对话模型名。
+
+## 请求头
+
+| 请求头 | 是否必需 | 说明 |
+| --- | --- | --- |
+| `Authorization` | 是 | `Bearer $SI_API_KEY`。 |
+| `Content-Type` | 是 | 固定为 `application/json`。 |
+| `Accept` | 否 | 流式请求可设为 `text/event-stream`。 |
+
+## 请求体
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `model` | string | 是 | 支持旧版 completions 的模型名。必须与当前分组中启用的模型一致。 |
+| `prompt` | string 或 array | 是 | 待补全的提示文本。最通用、最稳定的写法是字符串；也接受字符串数组，但多数兼容上游仅稳定支持字符串。旧式 token ID 数组写法以实际模型为准。 |
+| `max_tokens` | integer | 否 | 最多生成的 token 数。旧版 OpenAI 默认值通常较小，建议显式指定足够的上限；上限受模型输出能力约束。 |
+| `temperature` | number | 否 | 采样温度，默认与取值范围以上游为准。 |
+| `top_p` | number | 否 | 核采样阈值。 |
+| `n` | integer | 否 | 为每个 prompt 生成的候选数量；部分旧模型支持大于 1，其他模型可能只支持 1。 |
+| `stop` | string 或 array | 否 | 停止词，遇到即停止生成。 |
+| `stream` | boolean | 否 | 默认 `false`。设为 `true` 时以 SSE 返回增量文本，见下文“流式响应”。 |
+| `logprobs` | boolean（平台解析） | 否 | 是否返回对数概率。平台请求结构按布尔值解析该字段，旧版 completions 上游传统的整数写法可能无法通过平台校验；是否支持及响应形态以上游为准。 |
+| `presence_penalty` | number | 否 | 存在惩罚。 |
+| `frequency_penalty` | number | 否 | 频率惩罚。 |
+| `seed` | integer | 否 | 随机种子（若上游支持）。 |
+| `suffix` | string | 否 | 补全文本之后的续写后缀，仅部分模型/上游支持。 |
+| `user` | string | 否 | 调用方自定义的用户标识，不要传入敏感信息。 |
+| `logit_bias` | object | 否 | 对特定 token 的概率偏置，仅部分上游支持。 |
+
+说明：
+
+- 以下字段属于 Chat Completions 语义，**不适用于**本端点：`messages`、`tools`、`tool_choice`、`response_format`、`reasoning_effort`、`stream_options` 等。需要这些能力请改用 Chat Completions。
+- 旧版 OpenAI 规范中的 `echo`、`best_of` 等字段未在平台请求结构中单列，默认转发不保证透传，不建议依赖；如确有需要，请先确认所选上游接受它们。
+- `prompt` 与 `model` 缺失时，平台会在进入上游前直接返回 `400`；`prompt` 为空字符串也会被视为缺失。
+
+请求示例：
+
+```json title="请求体 · 旧版文本补全"
+{
+  "model": "your-completion-model",
+  "prompt": "请用一句话介绍 HTTP 状态码 429 的含义：",
+  "max_tokens": 128,
+  "temperature": 0.7,
+  "stream": false
+}
+```
+
+## 响应
+
+### 非流式响应
+
+成功时返回 `200 OK` 与 JSON 对象。平台主要原样透传上游响应，常见字段如下：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 本次补全的唯一标识。 |
+| `object` | string | 通常为 `text_completion`。 |
+| `created` | integer | 创建时间，Unix 秒级时间戳。 |
+| `model` | string | 实际响应请求的模型名。 |
+| `choices` | array | 补全结果列表。 |
+| `choices[].text` | string | 生成的补全文本，是本接口与 Chat Completions 的核心区别。 |
+| `choices[].index` | integer | 候选序号，从 `0` 开始。 |
+| `choices[].logprobs` | object 或 `null` | 仅在支持并请求 `logprobs` 时返回。 |
+| `choices[].finish_reason` | string | 结束原因，常见为 `stop`（自然结束或命中停止词）或 `length`（达到 `max_tokens` 上限，文本可能被截断）。 |
+| `usage` | object | token 用量：`prompt_tokens`、`completion_tokens`、`total_tokens`，部分上游附带明细。 |
+
+如果上游响应缺少 `usage.prompt_tokens`，平台会按输入/输出文本估算并补全 usage；估算值可能与上游统计略有差异。
+
+示意响应（字段值仅为示例）：
+
+```json title="非流式响应 · 示意"
+{
+  "id": "cmpl-8a7b6c5d4e3f2a1b",
+  "object": "text_completion",
+  "created": 1760000000,
+  "model": "your-completion-model",
+  "choices": [
+    {
+      "text": "HTTP 状态码 429 表示请求过于频繁，客户端触发了限流，应在等待一段时间后再重试。",
+      "index": 0,
+      "logprobs": null,
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 18,
+    "completion_tokens": 36,
+    "total_tokens": 54
+  }
+}
+```
+
+### 流式响应
+
+请求体中传 `"stream": true` 后，响应为 `text/event-stream`，每个数据事件形如 `data: {...}`，事件之间以空行分隔。与 Chat Completions 不同，增量文本位于 `choices[].text`，而不是 `choices[].delta.content`。
+
+```text title="旧版 completions 流式数据 · 示意"
+data: {"id":"cmpl-demo","object":"text_completion","created":1760000000,"model":"your-completion-model","choices":[{"text":"HTTP 状态码","index":0,"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"cmpl-demo","object":"text_completion","created":1760000000,"model":"your-completion-model","choices":[{"text":" 429 表示请求过多。","index":0,"logprobs":null,"finish_reason":null}]}
+
+data: {"id":"cmpl-demo","object":"text_completion","created":1760000000,"model":"your-completion-model","choices":[{"text":"","index":0,"logprobs":null,"finish_reason":"stop"}]}
+
+data: {"id":"cmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"your-completion-model","choices":[],"usage":{"prompt_tokens":18,"completion_tokens":10,"total_tokens":28}}
+
+data: [DONE]
+```
+
+流式说明：
+
+- **结束标记**：流以 `data: [DONE]` 结束，`[DONE]` 不是 JSON，解析时应先判断该字面量。
+- **增量拼接**：将每个 `choices[0].text` 依次拼接即可得到完整文本；若 `n` 大于 1，需要按 `index` 分组拼接。
+- **usage 汇总块**：旧版 completions 上游通常不在流中返回 usage。平台在本端点的流式响应结束前，可能补发一个 `choices` 为空数组、携带 `usage` 的汇总块（其 `object` 字段可能是兼容格式而非 `text_completion`）。客户端解析时应按 `choices` 是否为空与 `usage` 是否存在做兼容处理，不要假设每个数据块都有文本。若所选渠道/上游自行返回 usage，则以实际返回为准。
+- **流内错误**：流已开始后出错，HTTP 状态无法更改，平台可能写入 `data: {"error": {...}}` 并以 `data: [DONE]` 结束；客户端需要检查 `error` 字段。
+- **客户端断开**：断开后平台会尽快终止转发；已产生的用量仍可能计费。
+- 并非所有支持非流式旧版补全的上游都支持 `stream: true`；若上游拒绝流式，会返回 `400` 或在流开始前返回错误。流式通用解析与代理注意事项见 [流式响应指南](/guide/streaming/)。
+
+## 错误与注意事项
+
+错误对象与其他 OpenAI 兼容文本接口一致：
+
+```json title="错误响应 · 示意"
+{
+  "error": {
+    "message": "field prompt is required (request id: ...)",
+    "type": "new_api_error",
+    "code": "invalid_request"
+  }
+}
+```
+
+| HTTP 状态 | 常见原因 | 处理建议 |
+| --- | --- | --- |
+| `400` | 非法 JSON；缺少 `model` 或 `prompt`；`max_tokens` 超限；上游不支持旧版补全或拒绝所传参数（如 `echo`、`best_of`、`stream_options`）。 | 先确认模型是否支持旧版 completions；不确定则改用 Chat Completions。 |
+| `401` | 令牌无效或缺失。 | 检查鉴权头，见 [鉴权说明](/start/authentication/)。 |
+| `403` | 令牌无权访问模型/分组、触发 IP 限制，或账户余额/订阅额度不足（如 `insufficient_user_quota`）。 | 核对令牌权限；余额不足需充值或调整订阅。 |
+| `429` | 触发请求次数或并发限流，或上游限流。 | 按 `Retry-After`（若有）或指数退避重试并降低并发，见 [错误与限流](/start/errors-and-rate-limits/)。 |
+| `500`、`502`、`503` | 上游异常、无可用渠道或模型不可用。 | 确认模型名与分组；或切换为 Chat Completions。 |
+
+注意事项：
+
+1. **优先迁移到 Chat Completions**：将旧请求改写为 `messages: [{"role":"user","content": "<原 prompt>"}]` 并读取 `choices[0].message.content`，即可复用平台绝大多数文本模型与工具/结构化输出能力。
+2. **输出停止词**：旧版模型不一定有内置的对话停止符，输出可能持续到 `max_tokens`；请合理设置 `max_tokens` 与 `stop`，不要依赖模型自动收尾。
+3. **模型能力差异**：采样参数、`logprobs`、`seed`、`suffix` 等均取决于上游；平台不做额外模拟。
+4. **计费**：按输入 `prompt_tokens` 与输出 `completion_tokens` 依据所选模型定价计费，具体以控制台账单与模型定价页为准。
+
+## 快速开始
+
+### curl
+
+```bash title="curl · 旧版文本补全（非流式）"
+curl https://25y.si/v1/completions \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "your-completion-model",
+    "prompt": "请用一句话介绍 HTTP 状态码 429 的含义：",
+    "max_tokens": 128,
+    "temperature": 0.7
+  }'
+```
+
+```bash title="curl · 旧版文本补全（流式）"
+curl -N https://25y.si/v1/completions \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: text/event-stream" \
+  -d '{
+    "model": "your-completion-model",
+    "prompt": "请用一句话介绍 HTTP 状态码 429 的含义：",
+    "max_tokens": 128,
+    "stream": true
+  }'
+```
+
+### Python
+
+```python title="Python · 非流式补全（requests）"
+import os
+
+import requests
+
+response = requests.post(
+    "https://25y.si/v1/completions",
+    headers={
+        "Authorization": f"Bearer {os.environ['SI_API_KEY']}",
+        "Content-Type": "application/json",
+    },
+    json={
+        "model": "your-completion-model",  # 替换为当前分组中支持旧版 completions 的模型
+        "prompt": "请用一句话介绍 HTTP 状态码 429 的含义：",
+        "max_tokens": 128,
+        "temperature": 0.7,
+    },
+    timeout=(10, 120),
+)
+if response.status_code != 200:
+    raise RuntimeError(f"HTTP {response.status_code}: {response.text}")
+
+data = response.json()
+print(data["choices"][0]["text"])
+print("usage:", data.get("usage"))
+```
+
+```python title="Python · 流式补全（requests）"
+import json
+import os
+
+import requests
+
+response = requests.post(
+    "https://25y.si/v1/completions",
+    headers={
+        "Authorization": f"Bearer {os.environ['SI_API_KEY']}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+    },
+    json={
+        "model": "your-completion-model",  # 替换为当前分组中支持旧版 completions 的模型
+        "prompt": "请用一句话介绍 HTTP 状态码 429 的含义：",
+        "max_tokens": 128,
+        "stream": True,
+    },
+    stream=True,
+    timeout=(10, 300),
+)
+response.raise_for_status()
+
+usage = None
+for line in response.iter_lines(decode_unicode=True):
+    if not line or not line.startswith("data:"):
+        continue
+    raw = line[len("data:"):].strip()
+    if raw == "[DONE]":
+        break
+    chunk = json.loads(raw)
+    if "error" in chunk:
+        raise RuntimeError(chunk["error"])
+    if chunk.get("usage"):
+        usage = chunk["usage"]
+    for choice in chunk.get("choices", []):
+        if choice.get("text"):
+            print(choice["text"], end="", flush=True)
+print()
+print("usage:", usage)
+```
+
+## 相关页面
+
+- [Chat Completions](/api/text/chat-completions/)：推荐的对话与推理接口。
+- [Responses API](/api/text/responses/)：新一代智能体与文本生成接口。
+- [流式响应指南](/guide/streaming/)：SSE 解析、超时、代理缓冲与断连处理。
+- [协议兼容性](/guide/protocol-compatibility/)：OpenAI 兼容行为概览。
+- [鉴权说明](/start/authentication/) 与 [错误与限流](/start/errors-and-rate-limits/)。
+- [查询模型列表](/api/models/list-models/)：确认当前分组可用的模型。

@@ -1,0 +1,81 @@
+---
+title: 文档总览
+description: 了解二五云SI 的定位、Base URL、支持的协议与端点地图，以及文本、图片、音频、视频、工具和异步任务该从哪一页开始读。
+sidebar:
+  order: 1
+---
+
+二五云SI（25y.si）是一个统一的大模型 API 网关：在控制台创建一把 API Key，把 OpenAI、Claude、Gemini 等常见协议的请求发到同一组地址，即可按所选分组调用站点上架的文本、图片、音频、视频等模型。模型选择、分组权限、用量与账单都在二五云SI 内完成，不需要分别对接多家上游。
+
+## Base URL 与站点入口
+
+| 用途 | 地址 |
+| --- | --- |
+| 推理 API（推荐） | `https://25y.si/v1` |
+| 推理 API（备用入口） | `https://ai.idcidiot.com/v1` |
+| 控制台 | [25y.si/console](https://25y.si/console) |
+| 模型广场与定价页 | [25y.si/pricing](https://25y.si/pricing) |
+| 公开定价数据 | `https://25y.si/api/pricing` |
+
+- 推理请求把 Base URL 填到 `/v1` 为止，后面按协议拼接 `/chat/completions`、`/responses`、`/videos` 等路径；不要把完整端点路径填进 `base_url`。
+- 两个推理域名都可以作为 Base URL。控制台、模型广场和公开定价数据在 `25y.si`。
+- 本文档只覆盖公开推理 API（`/v1` 与 Gemini 原生 `/v1beta`）和公开定价数据。`/api` 下的控制台后台管理接口（登录、密钥管理、用量日志等）不在本套文档范围内；`GET /api/pricing` 是公开定价数据，属于例外。
+- 推理 API 默认使用 `Authorization: Bearer sk-...`，详见[鉴权与 API Key](/start/authentication/)。
+
+## 支持的协议与端点总地图
+
+二五云SI 同时兼容多种客户端协议。具体某个模型或分组支持哪一种，以[模型列表](/api/models/list-models/)或[定价页](/api/models/pricing/)里的端点类型为准。
+
+| 协议族 | 典型端点 | 用途 |
+| --- | --- | --- |
+| OpenAI Chat Completions | `POST /v1/chat/completions` | 文本与多模态对话的主入口，详见 [Chat Completions](/api/text/chat-completions/) |
+| OpenAI Completions | `POST /v1/completions` | 传统文本补全接口，详见 [Completions](/api/text/completions/) |
+| OpenAI Responses | `POST /v1/responses` | Responses API，详见 [Responses API](/api/text/responses/) |
+| Anthropic Messages | `POST /v1/messages` | Claude 协议入口，详见 [Messages](/api/text/messages/) |
+| Gemini 原生 | `POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent` | Gemini 原生协议入口，详见 [Gemini 原生协议](/api/text/gemini/) |
+| 向量与重排 | `POST /v1/embeddings`、`POST /v1/rerank` | 向量化与重排序，详见 [Embeddings](/api/text/embeddings/)、[Rerank](/api/text/rerank/) |
+| 图像 | `POST /v1/images/generations`、`POST /v1/images/edits` | 图像生成与编辑，详见 [图像生成](/api/image/generations/)、[图像编辑](/api/image/edits/) |
+| 音频 | `POST /v1/audio/speech`、`POST /v1/audio/transcriptions`、`POST /v1/audio/translations` | 语音合成、转写与翻译，详见 [语音合成](/api/audio/speech/)、[语音转写](/api/audio/transcriptions/)、[语音翻译](/api/audio/translations/) |
+| 视频 | `POST /v1/videos`、`GET /v1/videos/{id}`、`GET /v1/videos/{id}/content` | 视频异步任务，详见 [创建视频任务](/api/video/create/)、[查询视频任务](/api/video/status/)、[获取视频内容](/api/video/content/) |
+| 工具 | `POST /v1/tools/search`、`POST /v1/tools/fetch`、`POST /v1/alpha/search` | 搜索与网页抓取类工具，详见 [DeepSeek 搜索](/api/tools/deepseek-search/)、[DeepSeek 抓取](/api/tools/deepseek-fetch/)、[Alpha Search](/api/tools/alpha-search/) |
+| 异步任务与产物 | `POST /v1/tasks/{plugin_key}`、`GET /v1/tasks/{task_id}`、`GET /v1/tasks/{task_id}/artifacts` | 通用任务插件提交、查询与产物下载，详见 [异步任务与产物](/api/tasks/tasks/) |
+| 模型目录 | `GET /v1/models`、`GET /v1/models/{model}`、`GET /v1beta/models` | 查询当前 Key 可见模型，详见 [模型列表](/api/models/list-models/) |
+
+协议兼容说明与字段映射注意事项见[协议兼容](/guide/protocol-compatibility/)。Anthropic 的 `POST /v1/messages` 与 Gemini 原生生成入口已接入；`/v1/messages/count_tokens` 与 `/v1beta/models/{model}:countTokens` 当前未启用。各协议的可用字段、流式与工具调用支持取决于对应模型、渠道与协议转换路径，不承诺所有模型在所有协议下完全等价。
+
+## 按能力找入口
+
+| 你要做的事 | 从哪里开始 | 要点 |
+| --- | --- | --- |
+| 文本对话、推理、流式输出 | [Chat Completions](/api/text/chat-completions/)、[Responses API](/api/text/responses/)、[流式响应](/guide/streaming/) | 先用 `GET /v1/models` 确认当前 Key 可用的模型，再把模型 ID 填入请求的 `model` 字段。工具调用与多模态输入分别见[工具调用](/guide/tool-calling/)、[多模态](/guide/multimodal/)。 |
+| 生成或编辑图片 | [图像生成](/api/image/generations/)、[图像编辑](/api/image/edits/) | 是否有可用的图片模型取决于分组与站点上架情况，模型需支持 `image-generation` 端点。 |
+| 语音合成、转写、翻译 | [语音合成](/api/audio/speech/)、[语音转写](/api/audio/transcriptions/)、[语音翻译](/api/audio/translations/) | 可用模型取决于分组与渠道；不要把 DeepSeek 专用 TTS/ASR 当作这些 OpenAI 兼容接口下的模型名。 |
+| 生成视频、轮询任务、取回成片 | [创建视频任务](/api/video/create/)、[查询视频任务](/api/video/status/)、[获取视频内容](/api/video/content/)、[视频任务指南](/guide/video-tasks/) | 视频是异步任务；`POST /v1/videos` 返回任务 ID，轮询到 `status` 为 `completed` 后再取成片。 |
+| 使用搜索或网页抓取工具 | [DeepSeek 搜索](/api/tools/deepseek-search/)、[DeepSeek 抓取](/api/tools/deepseek-fetch/)、[Alpha Search](/api/tools/alpha-search/) | `tools/search` 与 `tools/fetch` 受渠道能力限制，并非所有分组都可用；详见各页的可用性说明。 |
+| 跑音乐、图片批处理等长任务 | [异步任务与产物](/api/tasks/tasks/) | 按任务插件 key 提交，再按任务 ID 轮询并下载产物；使用通用 `/v1/tasks` 接口或各插件声明的专用路由。 |
+| 查模型、分组与价格 | [模型与分组](/start/models-and-groups/)、[模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/) | `GET /v1/models` 按当前 Key 返回可用集合；`GET /api/pricing` 是公开定价数据，两者用途不同。 |
+
+:::caution[能力边界]
+当前未接入 DeepSeek 专用 OCR、TTS、ASR 的官方 Tool API，请不要把 `deepseek-ocr`、`deepseek-tts`、`deepseek-asr` 之类的名称当作已开通的公开路由来调用。`/v1/tools/search` 与 `/v1/tools/fetch` 也只在对应渠道支持时可用。定价数据或模型列表中出现某个名称，不等于任意 Key 都能调用对应能力。
+:::
+
+## 官方直链视频
+
+视频任务除了通过网关内容地址 `GET /v1/videos/{id}/content` 取回成片，还可以由官链渠道直接给出模型提供方的官方下载链接。当前这项能力由 **llm2 官链视频渠道（官链插件）**提供：
+
+- 对 llm2 渠道的 **`-gl` 视频模型**，任务完成后的 `GET /v1/videos/{id}` 响应顶层会带有 `url` 与 `video_url`，可直接下载成片。
+- `POST /v1/videos` 创建阶段仍然只返回任务 ID 等任务信息，不会在创建响应里直接给出成片链接。
+- 这是 **llm2 `-gl` 模型/该渠道特有的能力**，不是所有视频模型的统一契约；其他视频模型可能没有这两个字段，非官链场景也可能不返回。实际字段与可用性以模型说明和真实响应为准。
+- 官链可能带有签名与时效参数，请按敏感信息处理并尽快下载；当 `url`/`video_url` 缺失或失效时，使用 `/v1/videos/{id}/content` 兜底。
+
+完整流程与字段说明见[官链视频指南](/guide/official-video-link/)和[官链视频完整示例](/cookbook/video-official-link/)。
+
+## 接下来读什么
+
+1. [快速开始](/start/quickstart/)：创建 API Key，完成第一次对话调用和第一个官链视频任务。
+2. [鉴权与 API Key](/start/authentication/)：Key 放在哪里、状态与限制、401 与 403 怎么查。
+3. [模型与分组](/start/models-and-groups/)：为什么同一个模型在有的 Key 下调不通，以及定价页与公开定价数据怎么读。
+4. [错误响应与限流](/start/errors-and-rate-limits/)：错误结构、常见状态码、退避与重试边界。
+5. [SDK 与客户端](/guide/sdk-and-clients/)：OpenAI SDK、curl、Responses API、Claude 与 Gemini 客户端的接入方式。
+6. [Python SDK 示例](/cookbook/python-sdk/)：一份包含非流式、流式、错误处理和视频轮询的可复制脚本。
+7. 需要具体字段时，直接查阅侧栏的 **API 参考**；需要完整场景代码时，查阅 **Cookbook 示例**。

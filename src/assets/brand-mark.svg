@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" fill="none" role="img" aria-label="二五云SI">
+  <defs>
+    <linearGradient id="si-mark-bg" x1="4" y1="1" x2="37" y2="40" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#66B8F7"/>
+      <stop offset="0.45" stop-color="#3EA4EC"/>
+      <stop offset="1" stop-color="#1D6FDF"/>
+    </linearGradient>
+    <linearGradient id="si-mark-sheen" x1="20" y1="0" x2="20" y2="22" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="40" height="40" rx="11" fill="url(#si-mark-bg)"/>
+  <rect x="0.75" y="0.75" width="38.5" height="38.5" rx="10.25" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="1.5"/>
+  <path d="M20 1H29C34.523 1 39 5.477 39 11V20H20V1Z" fill="url(#si-mark-sheen)"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 14.25H15.9C17.7 14.25 19 15.45 19 17.15C19 18.45 18.25 19.45 17.05 20.45L9.65 27H19.25"/>
+    <path d="M30.65 13.75H23.75L22.95 18.8C23.75 18.38 24.7 18.15 25.7 18.15C28.36 18.15 30.15 19.93 30.15 22.55C30.15 25.25 28.28 27.15 25.45 27.15C23.72 27.15 22.25 26.58 21.2 25.6"/>
+  </g>
+</svg>

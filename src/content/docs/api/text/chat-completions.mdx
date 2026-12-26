@@ -1,0 +1,494 @@
+---
+title: Chat Completions
+description: 通过 OpenAI 兼容的 POST /v1/chat/completions 接口调用对话与推理模型，支持流式输出、工具调用、结构化输出与多模态输入。
+sidebar:
+  order: 1
+---
+
+## 接口说明
+
+`POST https://25y.si/v1/chat/completions` 是二五云SI 最常用的文本生成接口，兼容 OpenAI Chat Completions 协议。它接收一组按角色组织的对话消息 `messages`，返回模型生成的回复；也可以返回工具调用请求，或按 JSON Schema 输出结构化结果。
+
+- **方法**：`POST`
+- **URL**：`https://25y.si/v1/chat/completions`
+- **Content-Type**：`application/json`
+- **鉴权**：请求头携带 `Authorization: Bearer $SI_API_KEY`，详见 [鉴权说明](/start/authentication/)。
+- **适用模型**：平台分组中开放了对话/推理能力的文本模型，例如 `deepseek-v4-pro`、`deepseek-v4.1-flash-1214`、`deepseek-v4.1-flash`、`gpt-6.3-astra`。一个模型是否对当前令牌可见，取决于令牌所属分组与模型配置，请以 [查询模型列表](/api/models/list-models/) 或控制台为准。
+- **不适用**：嵌入、重排、图像生成、语音与视频生成等非对话模型；它们有各自的专用端点。
+
+:::note[模型无状态]
+本接口不会在服务端保存对话。多轮对话需要客户端在每次请求中携带完整的历史消息；助手返回的 `tool_calls`、`reasoning_content` 等字段是否需要回传、以何种形式回传，由具体模型的要求决定。
+:::
+
+:::caution[字段支持度因模型而异]
+不同模型对采样参数、工具调用、结构化输出、多模态输入与推理强度的支持并不一致。某个字段被接受并不代表所有上游都会生效：不支持的字段可能被忽略、被渠道过滤，或被上游以 `400` 拒绝。本文列出平台请求结构实际承载的常用字段，具体取值与限制以所选模型及上游为准。
+:::
+
+## 请求头
+
+| 请求头 | 是否必需 | 说明 |
+| --- | --- | --- |
+| `Authorization` | 是 | `Bearer $SI_API_KEY`，令牌以 `sk-` 开头。 |
+| `Content-Type` | 是 | 固定为 `application/json`。 |
+| `Accept` | 否 | 流式请求可设为 `text/event-stream`。 |
+
+## 请求体
+
+### 常用字段
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `model` | string | 是 | 模型名，例如 `deepseek-v4-pro`。必须是当前分组可用的模型。 |
+| `messages` | array | 是 | 对话消息列表，见下文“messages 结构”。部分代码补全/FIM 模型允许用 `prefix` 与 `suffix` 代替 `messages`，这是厂商扩展，以模型文档为准。 |
+| `stream` | boolean | 否 | 默认 `false`。设为 `true` 时以 SSE 流式返回增量结果，见下文“流式响应”。 |
+| `stream_options` | object | 否 | 流式选项，常用子字段 `include_usage`（boolean）。平台在流式返回中默认附带 usage 汇总；如不需要，可显式传 `include_usage: false`。具体是否透传给上游由渠道能力决定。 |
+| `max_tokens` | integer | 否 | 本次生成的最大输出 token 数。与 `max_completion_tokens` 建议只传其一。 |
+| `max_completion_tokens` | integer | 否 | 输出 token 上限，语义与 `max_tokens` 类似，较新模型通常推荐使用。两者同时出现时通常以 `max_completion_tokens` 为准。 |
+| `temperature` | number | 否 | 采样温度，控制随机性；取值范围与默认值以模型为准。部分推理模型不支持或会忽略该参数。 |
+| `top_p` | number | 否 | 核采样概率阈值。通常不建议与 `temperature` 同时大幅调整；部分推理模型不支持。 |
+| `n` | integer | 否 | 为每条输入生成的候选回复数量，默认通常为 `1`。多数当前模型仅支持 `n=1`。 |
+| `stop` | string 或 array | 否 | 停止词。命中后模型停止继续生成，`finish_reason` 通常为 `stop`。 |
+| `presence_penalty` | number | 否 | 存在惩罚，影响模型重复话题的倾向；支持情况以模型为准。 |
+| `frequency_penalty` | number | 否 | 频率惩罚，影响模型重复用词的倾向；支持情况以模型为准。 |
+| `logprobs` | boolean | 否 | 是否返回输出 token 的对数概率。仅部分模型支持，部分推理模型会忽略该参数。 |
+| `top_logprobs` | integer | 否 | 与 `logprobs` 配合使用，返回概率最高的若干候选 token。 |
+| `response_format` | object | 否 | 输出格式控制，`type` 可为 `text`、`json_object` 或 `json_schema`，见下文“结构化输出”。需模型支持。 |
+| `tools` | array | 否 | 供模型调用的函数工具定义列表，见下文“工具调用”及 [工具调用指南](/guide/tool-calling/)。 |
+| `tool_choice` | string 或 object | 否 | 工具选择策略：`none`、`auto`、`required`，或指定某个函数。是否支持 `required` 与指定函数由模型决定。 |
+| `parallel_tool_calls` | boolean | 否 | 是否允许模型在一次回复中发起多个工具调用，默认通常为允许；不支持并行的模型可能忽略或拒绝。 |
+| `reasoning_effort` | string | 否 | 推理强度提示，常见取值如 `low`、`medium`、`high`。仅对支持该参数的模型有意义，具体可选值与默认值以模型为准；部分模型改用其它字段控制思考。 |
+| `user` | string | 否 | 调用方自定义的终端用户标识，用于区分请求来源；不要传入敏感信息。 |
+| `seed` | integer | 否 | 随机种子，便于在支持的模型上复现采样结果；不保证所有模型都支持或结果完全确定。 |
+
+此外，平台请求结构还承载以下可选或厂商扩展字段，它们是否生效取决于上游与渠道配置，不建议作为跨模型的通用参数依赖：
+
+- OpenAI 生态扩展：`store`、`metadata`、`service_tier`、`prompt_cache_key`、`prompt_cache_options`、`prompt_cache_retention`、`safety_identifier`、`logit_bias`、`modalities`、`audio`。
+- 联网搜索：`web_search_options`（例如 `search_context_size` 可取 `low`、`medium`、`high`），仅对支持内置网页搜索的 OpenAI 兼容上游有效；其校验与过滤由平台控制。
+- 推理与采样扩展：`reasoning`（部分 OpenRouter 兼容上游）、`top_k`、`min_p`、`repetition_penalty`、`thinking`、`enable_thinking`、`thinking_budget`、`chat_template_kwargs` 等。不同模型厂商的字段名与含义不同，只有模型文档明确支持时才应使用。
+- 旧版函数字段：`functions` 与 `function_call` 属于已弃用的旧接口，新代码请统一使用 `tools` 与 `tool_choice`。
+
+### messages 结构
+
+`messages` 是一个有序数组，至少包含一条消息。常用角色如下：
+
+| role | 典型内容 | 说明 |
+| --- | --- | --- |
+| `system` | 字符串或文本片段数组 | 系统指令，通常放在最前。部分较新的 OpenAI 推理模型会在转发时使用 `developer` 角色。 |
+| `developer` | 字符串或文本片段数组 | 开发者指令，OpenAI 新模型用于替代部分 `system` 指令；并非所有模型都接受该角色。 |
+| `user` | 字符串或内容片段数组 | 用户输入，可包含文本与多模态内容。 |
+| `assistant` | 字符串、内容片段数组或 `null` | 助手历史回复。回放工具调用时可为 `null` 或省略文本，并携带 `tool_calls`；部分推理模型会返回 `reasoning_content`（或 `reasoning`）字段用于回放思考内容。 |
+| `tool` | 字符串或文本片段数组 | 工具执行结果，必须携带 `tool_call_id`，通常还需要与触发它的助手 `tool_calls` 配套出现。 |
+
+消息对象通用字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `role` | string | 消息角色，见上表。 |
+| `content` | string、array 或 `null` | 消息正文。助手发起工具调用时通常为 `null`。 |
+| `name` | string | 可选，参与者名称；是否生效取决于模型。 |
+| `tool_calls` | array | 仅助手消息使用：模型返回的工具调用列表，多轮工具循环中需原样回传。 |
+| `tool_call_id` | string | 仅 `tool` 消息使用：对应的工具调用 `id`。 |
+| `reasoning_content` | string | 部分推理模型返回/接受的思考内容字段；是否必须回传、是否计费以模型为准。 |
+
+当 `content` 为数组时，每个元素是一个内容片段。常用片段类型如下：
+
+| 片段 `type` | 结构 | 说明 |
+| --- | --- | --- |
+| `text` | `{"type":"text","text":"..."}` | 纯文本。 |
+| `image_url` | `{"type":"image_url","image_url":{"url":"...","detail":"auto"}}` | 图片输入。`url` 可为可公网访问的 HTTPS 地址或 `data:image/...;base64,...` 数据 URL；`detail` 可为 `auto`、`low`、`high`，也可省略。平台同时兼容旧式字符串写法。 |
+| `input_audio` | `{"type":"input_audio","input_audio":{"data":"<base64>","format":"wav"}}` | 音频输入，`data` 为 Base64 编码，`format` 为音频格式。仅部分音频理解模型支持。 |
+| `file` | `{"type":"file","file":{"filename":"...","file_data":"...","file_id":"..."}}` | 文件输入，例如 PDF 文档。`file_data` 为内联数据，`file_id` 需要上游具备文件存储能力。平台未开放通用文件上传接口，通常优先使用模型支持的内联数据或可访问链接。 |
+| `video_url` | `{"type":"video_url","video_url":{"url":"..."}}` | 视频理解扩展字段，仅部分厂商模型（如部分 Qwen 兼容上游）支持，不属于 OpenAI 标准 Chat 片段。 |
+
+多模态片段是否可用，取决于所调用模型的输入模态。可在控制台或定价页查看模型的“输入模态”。纯文本模型收到图片、音频或文件时可能被上游拒绝。
+
+:::tip[多模态输入建议]
+图片、音频、文件等数据会显著增加请求体积与 token 消耗。请优先使用模型明确支持的模态与格式；大文件建议先压缩或抽取关键内容。更多说明见 [多模态输入指南](/guide/multimodal/)。
+:::
+
+基础文本消息示例：
+
+```json title="文本对话 · messages"
+{
+  "model": "deepseek-v4-pro",
+  "messages": [
+    { "role": "system", "content": "你是一个严谨、简洁的技术助手。" },
+    { "role": "user", "content": "用两句话说明什么是 Server-Sent Events。" }
+  ]
+}
+```
+
+带图片的多模态消息示例（目标模型需支持图片输入）：
+
+```json title="多模态消息 · 图片输入"
+{
+  "model": "deepseek-v4.1-flash-1214",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        { "type": "text", "text": "请描述这张图片的主要内容。" },
+        { "type": "image_url", "image_url": { "url": "https://example.com/sample.png", "detail": "auto" } }
+      ]
+    }
+  ]
+}
+```
+
+### 工具调用
+
+`tools` 中定义一个或多个可调用的函数。Chat Completions 使用嵌套的 `function` 结构：
+
+```json title="tools 定义 · Chat Completions"
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "get_weather",
+      "description": "查询指定城市的当前天气。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city": { "type": "string", "description": "城市中文名，例如 北京" }
+        },
+        "required": ["city"]
+      },
+      "strict": true
+    }
+  }
+]
+```
+
+模型决定调用工具时，回复中的 `finish_reason` 通常为 `tool_calls`，`message.tool_calls` 给出调用意图。客户端需要自行执行函数，把结果以 `role: "tool"` 消息回传后再次请求模型。完整循环、流式工具调用聚合与安全事项见 [工具调用指南](/guide/tool-calling/)。
+
+### 结构化输出
+
+通过 `response_format` 请求 JSON 输出：
+
+```json title="response_format · JSON Schema"
+{
+  "type": "json_schema",
+  "json_schema": {
+    "name": "weather_answer",
+    "description": "天气查询结果",
+    "strict": true,
+    "schema": {
+      "type": "object",
+      "properties": {
+        "city": { "type": "string" },
+        "summary": { "type": "string" }
+      },
+      "required": ["city", "summary"],
+      "additionalProperties": false
+    }
+  }
+}
+```
+
+- `{"type":"json_object"}`：要求模型输出合法 JSON 对象，但不约束具体字段；通常需要在提示词中明确包含 JSON 要求，且仅部分模型支持。
+- `{"type":"json_schema", ...}`：在模型支持的前提下按给定 JSON Schema 约束输出；`strict` 的语义与支持度由模型决定。
+- `{"type":"text"}` 或不传：普通文本输出。
+
+无论使用哪种模式，建议客户端都对结果做 JSON 解析与 Schema 校验，并处理截断（`finish_reason` 为 `length`）导致的非法或不完整 JSON。
+
+## 响应
+
+### 非流式响应
+
+请求成功时返回 `200 OK` 与 JSON 对象。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 本次补全的唯一标识，通常以 `chatcmpl-` 开头。 |
+| `object` | string | 固定为 `chat.completion`。 |
+| `created` | integer | 创建时间，Unix 秒级时间戳。 |
+| `model` | string | 实际响应该请求的模型名；启用渠道模型映射时可能与客户端可见的模型名不同。 |
+| `choices` | array | 候选回复列表，通常只包含一项。 |
+| `choices[].index` | integer | 候选序号，从 `0` 开始。 |
+| `choices[].message` | object | 助手消息：包含 `role`、`content`，可能包含 `reasoning_content`、`tool_calls` 等。 |
+| `choices[].finish_reason` | string | 结束原因：`stop`（自然结束或命中停止词）、`length`（达到 token 上限，输出可能被截断）、`tool_calls`（发起工具调用）、`content_filter`（内容过滤）等，以实际上游为准。 |
+| `choices[].logprobs` | object 或 `null` | 仅在支持并请求 `logprobs` 时返回。 |
+| `usage` | object | token 用量汇总，见下文。 |
+| `system_fingerprint` | string | 可选，上游后端指纹，可能不存在。 |
+
+`usage` 常用字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `prompt_tokens` | 输入 token 数，包含消息、工具定义等。 |
+| `completion_tokens` | 输出 token 数，包含正文与可能产生的推理/工具调用 token。 |
+| `total_tokens` | 总 token 数。 |
+| `prompt_tokens_details` | 输入明细，常见子字段如 `cached_tokens`（命中缓存的输入 token）、`image_tokens`、`audio_tokens`；是否存在取决于上游。 |
+| `completion_tokens_details` | 输出明细，常见子字段如 `reasoning_tokens`（推理 token）、`audio_tokens`；是否存在取决于上游。 |
+
+如果上游没有返回 `usage`，平台会按文本估算补全，以保证计费与展示可用；估算值可能与上游实际统计略有差异。
+
+示意响应（字段值仅为示例）：
+
+```json title="非流式响应 · 示意"
+{
+  "id": "chatcmpl-8f2c1a0e9b7d4c3e",
+  "object": "chat.completion",
+  "created": 1760000000,
+  "model": "deepseek-v4-pro",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Server-Sent Events（SSE）是一种基于 HTTP 的服务端推送技术，服务器通过持续保持的连接单向发送文本事件。客户端用普通 HTTP 即可接收增量数据，常用于流式输出与大模型接口。"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 26,
+    "completion_tokens": 64,
+    "total_tokens": 90
+  }
+}
+```
+
+工具调用时的非流式响应结构示意：
+
+```json title="非流式响应 · 工具调用"
+{
+  "id": "chatcmpl-toolcall-demo",
+  "object": "chat.completion",
+  "created": 1760000000,
+  "model": "deepseek-v4-pro",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "call_abc123",
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "arguments": "{\"city\":\"北京\"}"
+            }
+          }
+        ]
+      },
+      "finish_reason": "tool_calls"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 48,
+    "completion_tokens": 21,
+    "total_tokens": 69
+  }
+}
+```
+
+注意：`function.arguments` 是 JSON **字符串**，不是对象；且可能因截断或模型输出不稳定而不是合法 JSON，使用前请解析并捕获异常。
+
+### 流式响应
+
+请求体中传 `"stream": true` 后，响应头为 `Content-Type: text/event-stream`，正文由若干 SSE 事件组成。Chat Completions 的每个数据事件形如 `data: {...}`，事件之间以空行分隔，流结束标记为：
+
+```text
+data: [DONE]
+```
+
+每个 JSON 数据块是一个 `chat.completion.chunk` 对象：
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | 本次补全标识，同一流的各数据块一致。 |
+| `object` | 通常为 `chat.completion.chunk`。 |
+| `created` | 创建时间戳。 |
+| `model` | 模型名。 |
+| `choices` | 候选增量列表；usage 汇总块的 `choices` 通常为空数组。 |
+| `choices[].index` | 候选序号。 |
+| `choices[].delta` | 增量内容：可含 `role`、`content`、`reasoning_content`、`tool_calls` 等；`tool_calls` 会按 `index` 分片下发，需要客户端拼接。 |
+| `choices[].finish_reason` | 结束原因为 `null` 时表示仍在生成；出现非空值表示该候选结束。 |
+| `usage` | 仅在使用统计块或部分上游的末块中出现。 |
+
+示意流（节选）：
+
+```text
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[{"index":0,"delta":{"content":"SSE 是"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[{"index":0,"delta":{"content":"一种服务端推送技术。"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"id":"chatcmpl-demo","object":"chat.completion.chunk","created":1760000000,"model":"deepseek-v4-pro","choices":[],"usage":{"prompt_tokens":26,"completion_tokens":12,"total_tokens":38}}
+
+data: [DONE]
+```
+
+关于流式的行为约定：
+
+- **usage 汇总**：平台默认会在流结束前提供 usage。若上游未在数据块中给出 usage，平台会估算并补发一个 `choices` 为空数组的 usage 数据块。若希望关闭，可传 `"stream_options": {"include_usage": false}`；部分上游可能仍按自身行为返回 usage。
+- **结束顺序**：通常是最后的候选块携带 `finish_reason`，随后是 usage 汇总块（如有），最后是 `data: [DONE]`。请以 `finish_reason`、`usage` 是否存在来判断，而不要硬编码“第 N 个块”。
+- **流内错误**：流已开始后若发生异常，HTTP 状态码已无法更改，平台可能写入 `data: {"error": {...}}` 并以 `data: [DONE]` 结束。客户端需要同时检查数据块中是否存在 `error` 字段。
+- **客户端断开**：连接断开后平台会尽快停止转发并结束本次请求，已产生的用量仍可能计费，以账单为准。
+
+更完整的解析方法、超时与代理缓冲注意事项见 [流式响应指南](/guide/streaming/)。
+
+## 错误与注意事项
+
+请求失败时返回对应 HTTP 状态码与统一的错误对象：
+
+```json title="错误响应 · 示意"
+{
+  "error": {
+    "message": "Invalid token (request id: 202612261226092526689858268d9d60t6NLPWM)",
+    "type": "new_api_error",
+    "code": ""
+  }
+}
+```
+
+- 网关自身产生的错误通常使用 `type: "new_api_error"`，`code` 可能为空，也可能是 `invalid_request`、`model_not_found`、`insufficient_user_quota` 等；`message` 往往附带 `request id`，排查问题时请保留。
+- 由上游透传的错误可能保留上游自己的 `type` 与 `code`（例如 `invalid_request_error`）。
+- 流式响应一旦开始返回事件，错误不会再以 HTTP 状态码体现，而会出现在数据块中，见上文。
+
+| HTTP 状态 | 常见原因 | 处理建议 |
+| --- | --- | --- |
+| `400` | JSON 非法；缺少 `model` 或 `messages`；`max_tokens` 等字段超限；模型/上游不支持所传参数；工具定义或 Schema 非法。 | 核对请求体与模型支持度，查看 `error.message`。 |
+| `401` | 未携带令牌、令牌无效或格式错误。 | 检查 `Authorization: Bearer sk-...` 是否完整，见 [鉴权说明](/start/authentication/)。 |
+| `403` | 令牌无权访问该模型或分组、IP 白名单限制、账户余额或订阅额度不足（如 `insufficient_user_quota`）等。 | 核对令牌的模型范围、分组与 IP 限制；余额或额度不足需充值或调整订阅。 |
+| `413` | 请求体超过平台允许的大小。 | 压缩图片、减少历史消息或拆分请求。 |
+| `429` | 触发请求次数或并发限流，或上游限流。 | 按 `Retry-After`（若有）或指数退避重试，并降低并发；见 [错误与限流](/start/errors-and-rate-limits/)。 |
+| `500`、`502`、`503` | 上游异常、无可用渠道、模型名称错误或分组下无可用渠道。 | 稍后重试或切换模型；`model_not_found` 类错误需确认模型名与分组是否匹配。 |
+
+其他注意事项：
+
+1. **`model` 必填**，且必须与当前分组中启用的模型名一致；不可用模型通常返回 `503` 与 `model_not_found` 相关错误。
+2. **`max_tokens` 与 `max_completion_tokens` 不应同时传**。部分 OpenAI 推理模型族会自动把 `max_tokens` 映射为 `max_completion_tokens`，并可能移除不被支持的 `temperature`、`top_p`、`logprobs` 等参数；这是上游兼容行为，不代表所有模型都支持这些字段。
+3. **推理模型的思考内容**：部分模型会在回复中返回 `reasoning_content`，流式时在 `delta.reasoning_content` 中返回。是否展示、是否回传到下一轮以及如何计费，以模型文档与账单为准。
+4. **多模态输入**：只有输入模态包含图片、音频、文件或视频的模型才可能接受相应片段；纯文本模型应只传文本。
+5. **安全**：不要在提示词或消息中放入真实密钥、密码等敏感信息；工具执行需由客户端在受控环境中完成，见 [工具调用指南](/guide/tool-calling/)。
+
+## 快速开始
+
+以下示例仅从环境变量读取密钥，请先在控制台创建令牌并设置 `SI_API_KEY`。
+
+### curl
+
+```bash title="curl · 非流式对话"
+curl https://25y.si/v1/chat/completions \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "deepseek-v4-pro",
+    "messages": [
+      { "role": "system", "content": "你是一个严谨、简洁的技术助手。" },
+      { "role": "user", "content": "用两句话说明什么是 Server-Sent Events。" }
+    ]
+  }'
+```
+
+```bash title="curl · 流式对话"
+curl -N https://25y.si/v1/chat/completions \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: text/event-stream" \
+  -d '{
+    "model": "deepseek-v4-pro",
+    "stream": true,
+    "messages": [
+      { "role": "user", "content": "数一下从 1 到 20，只输出数字，用空格分隔。" }
+    ]
+  }'
+```
+
+### Python
+
+```python title="Python · 非流式对话（requests）"
+import json
+import os
+
+import requests
+
+api_key = os.environ["SI_API_KEY"]
+url = "https://25y.si/v1/chat/completions"
+
+payload = {
+    "model": "deepseek-v4-pro",
+    "messages": [
+        {"role": "system", "content": "你是一个严谨、简洁的技术助手。"},
+        {"role": "user", "content": "用两句话说明什么是 Server-Sent Events。"},
+    ],
+}
+
+response = requests.post(
+    url,
+    headers={
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    },
+    json=payload,
+    timeout=(10, 120),
+)
+if response.status_code != 200:
+    raise RuntimeError(f"HTTP {response.status_code}: {response.text}")
+
+data = response.json()
+print(data["choices"][0]["message"]["content"])
+print("usage:", data.get("usage"))
+```
+
+```python title="Python · 流式对话（requests）"
+import json
+import os
+
+import requests
+
+response = requests.post(
+    "https://25y.si/v1/chat/completions",
+    headers={
+        "Authorization": f"Bearer {os.environ['SI_API_KEY']}",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+    },
+    json={
+        "model": "deepseek-v4-pro",
+        "stream": True,
+        "messages": [{"role": "user", "content": "数一下从 1 到 20，只输出数字，用空格分隔。"}],
+    },
+    stream=True,
+    timeout=(10, 300),
+)
+response.raise_for_status()
+
+usage = None
+for line in response.iter_lines(decode_unicode=True):
+    if not line or not line.startswith("data:"):
+        continue
+    data = line[len("data:"):].strip()
+    if data == "[DONE]":
+        break
+    chunk = json.loads(data)
+    if "error" in chunk:
+        raise RuntimeError(chunk["error"])
+    if chunk.get("usage"):
+        usage = chunk["usage"]
+    for choice in chunk.get("choices", []):
+        content = choice.get("delta", {}).get("content")
+        if content:
+            print(content, end="", flush=True)
+print()
+print("usage:", usage)
+```
+
+使用官方 OpenAI Python SDK 时，只需将 `base_url` 指向 `https://25y.si/v1`、`api_key` 设为平台令牌，即可复用 Chat Completions 调用方式；实际可用的模型名、参数与高级特性仍以平台及所选模型的兼容情况为准。更多说明见 [协议兼容性](/guide/protocol-compatibility/)。
+
+## 相关页面
+
+- [Responses API](/api/text/responses/)：更接近智能体编排的接口，支持输入项、内置工具与事件式流式输出。
+- [Completions（Legacy）](/api/text/completions/)：旧版文本补全接口。
+- [流式响应指南](/guide/streaming/)：SSE 解析、超时、代理缓冲与断连处理。
+- [工具调用指南](/guide/tool-calling/)：函数工具完整循环、Responses 工具格式与结构化输出。
+- [多模态输入指南](/guide/multimodal/)：图片、音频、文件等输入注意事项。
+- [鉴权说明](/start/authentication/) 与 [错误与限流](/start/errors-and-rate-limits/)。
+- [查询模型列表](/api/models/list-models/)：确认当前令牌可用的模型。

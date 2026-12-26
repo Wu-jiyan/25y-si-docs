@@ -1,0 +1,172 @@
+---
+title: 语音合成
+description: 使用 OpenAI 兼容的 POST /v1/audio/speech 将文本合成为音频，支持常见音色、输出格式与 SSE 流式返回。
+sidebar:
+  order: 1
+---
+
+`POST /v1/audio/speech`
+
+将输入文本合成为语音并返回音频数据。本接口兼容 OpenAI Audio Speech 协议，由二五云SI 网关转发到当前分组中支持该端点的音频模型。
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `POST /v1/audio/speech` |
+| 接入地址 | `https://25y.si/v1/audio/speech` |
+| 请求类型 | `application/json` |
+| 鉴权 | `Authorization: Bearer $SI_API_KEY`，见[鉴权](/start/authentication/) |
+| 成功响应 | 二进制音频；`stream_format` 为 `sse` 时为 SSE 事件流 |
+| 错误响应 | OpenAI 兼容的错误 JSON |
+
+## 鉴权
+
+请求头需要同时携带：
+
+- `Authorization: Bearer $SI_API_KEY`：必填，用于网关鉴权。
+- `Content-Type: application/json`：必填，声明请求体为 JSON。
+
+API Key 的获取与管理见[鉴权](/start/authentication/)。
+
+## 模型支持
+
+`model` 需要同时满足两个条件：当前 API Key 所属分组已开放该模型，且选中渠道的上游支持 `/v1/audio/speech`。具体可用的 `model` 以[模型列表](/api/models/list-models/)和[定价页](/api/models/pricing/)为准；不同分组可能不提供音频合成模型。
+
+下表仅列举 OpenAI 兼容协议中常见的模型命名，不代表当前一定可用：
+
+| 模型名（示例） | 说明 |
+| --- | --- |
+| `tts-1`、`tts-1-hd` | 常见的 OpenAI 兼容语音合成模型命名；具体音色、格式与参数支持以模型和上游为准 |
+| `gpt-4o-mini-tts` 等 | 部分较新模型支持 `instructions` 等更细的语音控制，是否支持取决于渠道与上游 |
+
+:::caution[DeepSeek 专用 TTS 不在本接口]
+`deepseek-tts` 不是本接口的模型名。DeepSeek 官方 TTS 是独立的工具 API（`/v1/tools/tts`），本站当前未将其接入为公开路由；请勿按 `deepseek-tts` 调用 `/v1/audio/speech`。
+:::
+
+## 请求体
+
+请求头需包含 `Content-Type: application/json`。请求字段如下：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `model` | string | 是 | 当前分组可用的语音合成模型，见「模型支持」。 |
+| `input` | string | 是 | 要合成的文本。长度与字符集限制由模型或上游决定，超限通常返回 400。 |
+| `voice` | string | 是 | 音色名称。取值由模型决定；例如 OpenAI `tts-1` 系列常见 `alloy`、`echo`、`fable`、`onyx`、`nova`、`shimmer` 等，其他模型可能提供更多音色。网关不校验具体音色，非法取值由上游拒绝。 |
+| `instructions` | string | 否 | 用自然语言描述音色、情感、语速等表达方式。仅部分模型支持，其他模型可能忽略或报错；是否生效以模型和上游为准。 |
+| `response_format` | string | 否 | 输出音频格式，常见取值为 `mp3`、`opus`、`aac`、`flac`、`wav`、`pcm`；可用值以模型和上游为准。省略时通常返回 `mp3`，网关估算用量时也按 `mp3` 处理。`pcm` 为无文件头的原始音频数据。 |
+| `speed` | number | 否 | 语速倍率。OpenAI 兼容 TTS 常见取值范围为 `0.25` 到 `4.0`，默认 `1.0`；不同模型的可接受范围可能不同，以实际模型为准。 |
+| `stream_format` | string | 否 | 设为 `sse` 时，网关按 Server-Sent Events 流式转发音频；省略或为其他值时按二进制音频返回。使用前请确认目标模型支持 SSE 音频输出。 |
+| `metadata` | object | 否 | 可选的附加 JSON 元数据，网关原样转发；是否被处理取决于模型与上游。 |
+
+:::note[关于上游扩展字段]
+部分兼容上游（例如 vLLM-Omni 类语音模型）可能额外接收 `task_type`、`language`、`ref_audio`、`ref_text`、`x_vector_only_mode`、`max_new_tokens`、`initial_codec_chunk_frames` 等字段。网关会原样转发这些字段，但它们不属于 OpenAI 标准参数，普通 TTS 模型请勿依赖，是否生效取决于目标模型与上游。
+:::
+
+:::caution[字段转发范围]
+语音合成请求在网关内按已知字段解码后重新序列化，再转发给上游；未在上述列表和扩展字段说明中的未知 JSON 字段不会传递给上游。
+:::
+
+## 响应
+
+- **非流式**（省略 `stream_format` 或值不为 `sse`）：HTTP 200，响应体为上游返回的原始音频字节，`Content-Type` 与音频格式对应，例如 `audio/mpeg`、`audio/wav`、`audio/ogg`、`audio/aac` 等，实际以上游返回为准。响应体不是 JSON，应按二进制写入文件。
+- **流式**（`stream_format` 为 `sse`）：HTTP 200，响应 `Content-Type` 通常为 `text/event-stream`，网关将上游 SSE 事件原样转发；事件名称、音频分片以及是否包含用量信息由上游决定。
+- **失败**（非 2xx）：返回 OpenAI 兼容的错误 JSON，不会返回音频字节。请先检查状态码与 `Content-Type`，再决定是否保存响应体。
+
+错误响应示例：
+
+```json
+{
+  "error": {
+    "message": "invalid value for 'voice'",
+    "type": "invalid_request_error",
+    "param": "voice",
+    "code": null
+  }
+}
+```
+
+## 示例
+
+:::caution[示例模型名]
+以下示例使用 `tts-1` 仅作协议演示，不代表当前分组一定可用。调用前请将它替换为模型列表中当前分组实际开放的语音合成模型；若模型不可用，接口会返回错误 JSON。
+:::
+
+### curl
+
+```bash title="curl · 合成音频并保存为 MP3"
+export SI_API_KEY="<你的二五云SI API Key>"
+
+curl https://25y.si/v1/audio/speech \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "tts-1",
+    "input": "你好，欢迎使用二五云SI。",
+    "voice": "alloy",
+    "response_format": "mp3",
+    "speed": 1.0
+  }' \
+  --output speech.mp3
+```
+
+使用 `--output speech.mp3` 将二进制响应直接写入文件，避免在终端输出音频乱码。建议同时加上 `--write-out '%{http_code} %{content_type}\n'` 检查状态码与内容类型；失败时服务端返回的是错误 JSON，而不是音频。
+
+### Python
+
+```python title="python · 非流式合成"
+import os
+
+import requests
+
+api_key = os.environ["SI_API_KEY"]
+# 请替换为模型列表中当前分组可用的语音合成模型；tts-1 仅为命名示例
+model = os.getenv("TTS_MODEL", "tts-1")
+
+resp = requests.post(
+    "https://25y.si/v1/audio/speech",
+    headers={"Authorization": f"Bearer {api_key}"},
+    json={
+        "model": model,
+        "input": "你好，欢迎使用二五云SI。",
+        "voice": "alloy",
+        "response_format": "mp3",
+        "speed": 1.0,
+    },
+    timeout=120,
+)
+
+if not resp.ok:
+    raise RuntimeError(f"{resp.status_code}: {resp.text}")
+
+with open("speech.mp3", "wb") as f:
+    f.write(resp.content)
+```
+
+如需使用 `stream_format: "sse"`，请先确认目标模型支持流式输出，并以流式方式读取 `text/event-stream` 响应。
+
+## 计费
+
+语音合成按所选模型的定价规则计费。平台会依据返回音频的时长等用量信息进行结算；流式输出或无法解析音频时长时可能采用估算。具体计费单位、倍率与单价以[定价页](/api/models/pricing/)和实际账单为准，本页不列固定价格。
+
+## 错误与排查
+
+| 状态码 | 常见原因 |
+| --- | --- |
+| 400 | 缺少或传入错误的请求字段，例如 `input` 为空、`voice` 不被模型支持、`response_format` 不支持、文本超长等 |
+| 401 | API Key 缺失、无效或已过期 |
+| 402 / 403 | 账户额度不足，或当前分组、令牌无权使用该模型 |
+| 404 | 模型不存在，或当前分组、渠道不支持该模型 |
+| 429 | 超出平台或上游的速率、并发限制 |
+| 5xx | 上游服务异常或超时；可退避重试 |
+
+- 成功响应是二进制音频，错误响应是 JSON；只有非 2xx 时才应以错误 JSON 解析响应体。
+- `response_format`、`voice`、`instructions` 与 `stream_format` 需要和目标模型、上游的实际能力匹配，不要假设所有模型都支持这些参数或 SSE 输出。
+- 请通过环境变量注入 API Key，不要把真实 Key 写入前端代码或公开仓库。
+
+## 相关页面
+
+- [语音转写](/api/audio/transcriptions/)
+- [语音翻译](/api/audio/translations/)
+- [鉴权](/start/authentication/)
+- [模型与分组](/start/models-and-groups/)
+- [模型列表](/api/models/list-models/) · [定价](/api/models/pricing/)
+- [错误与限流](/start/errors-and-rate-limits/)

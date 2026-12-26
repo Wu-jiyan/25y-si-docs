@@ -1,0 +1,382 @@
+---
+title: Claude Messages
+description: 通过 POST /v1/messages 以 Anthropic Messages 格式调用 Claude 模型，支持流式输出、工具调用、思考块、图片输入与提示缓存字段。
+sidebar:
+  order: 4
+---
+
+`POST https://25y.si/v1/messages` 提供与 Anthropic Messages API 兼容的文本生成接口。Anthropic 官方 SDK、Claude Code 以及其他使用 Anthropic 请求格式的客户端，只需把地址指向二五云SI（25y.si），即可沿用原有的请求体结构。
+
+:::note[适用模型]
+Messages 端点主要面向 Claude 系列模型，例如 `claude-opus-5`、`claude-sonnet-5`、`claude-opus-5-5`、`claude-haiku-4-5`。是否可用取决于模型列表、当前 API Key 所属分组以及对应渠道；模型列表中 `supported_endpoint_types` 包含 `anthropic` 的模型可优先使用本入口。非 Claude 模型通常应使用 [Chat Completions](/api/text/chat-completions/)；若某个模型在网关侧配置了协议转换，也可尝试本入口，但字段保真度取决于渠道能力。
+:::
+
+## 端点与鉴权
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `POST /v1/messages` |
+| 完整地址 | `https://25y.si/v1/messages` |
+| 请求格式 | JSON，`Content-Type: application/json` |
+| 响应格式 | 非流式为 `application/json`；流式为 `text/event-stream` |
+| 鉴权 | `Authorization: Bearer sk-...` 或 `x-api-key: sk-...` |
+
+- **两种鉴权头都支持**：`Authorization: Bearer <API_KEY>` 与 Anthropic 原生的 `x-api-key: <API_KEY>` 都能通过网关鉴权。两者同时出现时，以 `x-api-key` 为准（网关会把 `x-api-key` 转为 Bearer 凭证）。建议只传一种，避免误用旧 Key。
+- **`anthropic-version` 不是网关强制要求的头**：缺少它不会导致鉴权失败。请求转发到 Claude 渠道时，网关会透传客户端传入的 `anthropic-version`；如果未传，则默认补齐为 `2023-06-01`。Anthropic 官方 SDK 会自动发送该头。
+- **`anthropic-beta` 可透传**：客户端发送的一个或多个 `anthropic-beta` 请求头会合并后转发给 Claude 渠道。具体 beta 能力是否可用，取决于上游账号、模型与渠道配置。
+- `x-api-key` 的兼容读取只用于 `/v1/messages`、`/v1/models` 等路径；其他 `/v1/*` 端点请使用 Bearer。完整说明见 [鉴权与密钥](/start/authentication/)。
+
+:::caution[不要混用多个凭证]
+同时配置 `ANTHROPIC_AUTH_TOKEN`（生成 `Authorization: Bearer`）与 `ANTHROPIC_API_KEY`（生成 `x-api-key`）时，实际生效的凭证取决于请求头；网关侧 `x-api-key` 优先。只保留一个最稳妥。
+:::
+
+## 请求字段
+
+请求体沿用 Anthropic Messages 结构。下表列出常用字段；未列出的 Anthropic 扩展字段是否透传，取决于字段是否在网关请求模型内以及渠道设置。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `model` | string | 是 | 模型 ID，必须与模型列表中的名称完全一致，例如 `claude-opus-5`。 |
+| `max_tokens` | integer | 建议必填 | 最大输出 token 数。Anthropic Messages 要求该字段；经网关转发到 Claude 渠道时，省略或传 `0` 会补上默认值（默认 `8192`，可由管理员按模型调整），但仍建议显式填写，并确保不超过该模型的最大输出长度。 |
+| `messages` | array | 是 | 对话消息数组，`role` 为 `user` 或 `assistant`，`content` 为字符串或内容块数组。至少需要一条消息。 |
+| `system` | string 或 array | 否 | 系统提示词。可以是字符串，也可以是文本块数组。与 OpenAI Chat 不同，系统提示放在顶层 `system`，不要作为 `messages` 中的一条消息。 |
+| `stream` | boolean | 否 | 是否以 SSE 流式返回，默认 `false`。 |
+| `tools` | array | 否 | 工具定义数组。自定义工具的字段为 `name`、`description`、`input_schema`。托管工具（例如 web search）能否使用取决于渠道与模型。 |
+| `tool_choice` | object | 否 | 工具选择策略，例如 `{"type":"auto"}`、`{"type":"any"}`、`{"type":"tool","name":"get_weather"}`；部分字段在转换渠道上可能被简化。 |
+| `temperature` | number | 否 | 采样温度。与 `top_p` 同时设置时的行为因模型而异；不支持的模型会被渠道层过滤。 |
+| `top_p` | number | 否 | 核采样参数。 |
+| `top_k` | integer | 否 | 仅从概率最高的 K 个 token 中采样；支持情况因模型而异。 |
+| `stop_sequences` | string[] | 否 | 自定义停止序列。 |
+| `thinking` | object | 否 | 扩展思考配置，例如 `{"type":"enabled","budget_tokens":1024}`；自适应思考等模式由支持的模型与上游决定。跨协议渠道可能会调整预算或最大输出长度。 |
+| `metadata` | object | 否 | 请求元数据，例如 `{"user_id":"user-123"}`，透传给支持的渠道。 |
+
+### `messages` 与内容块
+
+`messages[].content` 可以是纯字符串，也可以是内容块数组。常用内容块如下：
+
+| 内容块 `type` | 关键字段 | 用途 |
+| --- | --- | --- |
+| `text` | `text` | 普通文本输入或输出。 |
+| `image` | `source` | 图片输入。`source` 可以是 `{"type":"base64","media_type":"image/png","data":"..."}`，也可以是 `{"type":"url","url":"https://..."}`。 |
+| `tool_use` | `id`、`name`、`input` | 助手发起的工具调用，位于 `assistant` 消息中。 |
+| `tool_result` | `tool_use_id`、`content`、`is_error`（可选） | 工具执行结果，位于 `user` 消息中，用于回传给模型。 |
+| `thinking` | `thinking`、`signature` | 扩展思考内容，出现在 `assistant` 消息或响应中；多轮工具调用时可原样回传。 |
+| `redacted_thinking` | `data` | 被上游脱敏的思考内容。 |
+
+工具调用的典型交互是：模型返回 `stop_reason: "tool_use"` 与一个或多个 `tool_use` 块；客户端执行工具后，把结果作为 `tool_result` 块放入下一条 `user` 消息继续请求。工具定义与调用格式的更多说明见 [工具调用](/guide/tool-calling/)。
+
+### 其他透传字段
+
+- `cache_control` 可用于顶层请求、`system` 内容块或消息内容块，用于 Anthropic 提示缓存；是否生效取决于 Claude 渠道与上游支持，跨协议渠道通常无法保留。
+- `output_config`、`context_management`、`mcp_servers`、`container` 等较新的扩展字段会随原生 Claude 请求转发，但仅在对应上游与渠道支持时生效。
+- `inference_geo`、`speed`、`service_tier` 等字段默认会被网关过滤，只有管理员在渠道设置中显式开启后才会透传。
+- 请求体最大 `max_tokens` 受网关上限保护；传入明显异常的超大值会被拒绝。
+
+:::tip[显式设置 `max_tokens`]
+虽然网关会为缺失的 `max_tokens` 补默认值，但默认值不一定适合所有任务。长文生成、工具调用或思考模式下，建议根据模型的最大输出长度和实际需要显式设置。
+:::
+
+## 响应结构
+
+非流式请求返回 Anthropic `message` 对象。原生 Claude 渠道会尽量原样转发上游响应，因此可能包含比下表更多的上游字段。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 消息 ID。 |
+| `type` | string | 固定为 `message`。 |
+| `role` | string | 固定为 `assistant`。 |
+| `model` | string | 实际响应的模型名，可能受渠道模型映射影响。 |
+| `content` | array | 内容块数组，常见类型有 `text`、`thinking`、`tool_use` 等。 |
+| `stop_reason` | string | 停止原因，详见下文。 |
+| `stop_sequence` | string 或 null | 命中的自定义停止序列；未命中时为 `null`。 |
+| `usage` | object | token 用量统计，详见下文。 |
+
+常见的 `stop_reason` 取值：
+
+| 取值 | 含义 |
+| --- | --- |
+| `end_turn` | 模型自然结束本轮回答。 |
+| `max_tokens` | 达到 `max_tokens` 上限或被输出长度限制截断。 |
+| `stop_sequence` | 命中 `stop_sequences` 中的停止序列。 |
+| `tool_use` | 模型请求调用工具，需要客户端执行后继续对话。 |
+| `pause_turn` | 长时间运行的托管工具或轮次暂停，可将响应继续回传。 |
+| `refusal` | 模型基于安全策略拒绝回答；具体是否出现由模型与上游决定。 |
+
+`usage` 的常用字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `input_tokens` | 输入 token 数，不包含缓存读取和缓存写入的 token。 |
+| `output_tokens` | 输出 token 数；思考 token 若被报告，也计入其中。 |
+| `cache_creation_input_tokens` | 写入提示缓存的输入 token 数（启用缓存时出现）。 |
+| `cache_read_input_tokens` | 命中提示缓存的输入 token 数（启用缓存时出现）。 |
+| `cache_creation` | 可选，按 `ephemeral_5m_input_tokens` 与 `ephemeral_1h_input_tokens` 细分缓存写入。 |
+| `output_tokens_details.thinking_tokens` | 可选，输出中的思考 token 数。 |
+
+计费以网关的最终结算记录为准；上游未返回完整用量时，网关可能按估算补足计费统计，不应把估算值当作上游返回的原始 usage。
+
+### 非流式响应示例
+
+以下示例仅示意字段结构，ID、数值与实际内容以调用结果为准。
+
+```json title="response.json"
+{
+  "id": "msg_01xxxxxxxxxxxxxxxx",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "你好！我可以帮你编写代码、分析文档或解答技术问题。"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 24,
+    "output_tokens": 30
+  }
+}
+```
+
+带工具调用的响应会在 `content` 中出现 `tool_use` 块，例如：
+
+```json
+{
+  "type": "tool_use",
+  "id": "toolu_01xxxxxxxxxxxxxxxx",
+  "name": "get_weather",
+  "input": { "city": "上海" }
+}
+```
+
+## 流式输出
+
+当请求体设置 `"stream": true` 时，响应头为 `text/event-stream`。每个 SSE 事件由一行 `event: <事件类型>` 和一行 `data: <JSON>` 组成，以空行分隔。
+
+| 事件类型 | 说明 |
+| --- | --- |
+| `message_start` | 消息开始，携带消息 ID、模型与初始 `usage`（通常含 `input_tokens`）。 |
+| `content_block_start` | 新的内容块开始，`index` 为块序号，`content_block` 给出初始块结构（如空的 `text`、`thinking` 或 `tool_use`）。 |
+| `content_block_delta` | 内容块增量。常见 `delta.type` 有 `text_delta`、`thinking_delta`、`signature_delta`、`input_json_delta` 与 `citations_delta`。 |
+| `content_block_stop` | 当前 `index` 对应的内容块结束。 |
+| `message_delta` | 携带最终的 `delta.stop_reason`、`delta.stop_sequence` 以及累计的 `usage`（通常为 `output_tokens`）。 |
+| `message_stop` | 整条消息结束。 |
+| `ping` | 上游或网关发送的心跳事件。 |
+| `error` | 流中出错时返回的错误事件，`error.type` 与 `error.message` 描述原因。 |
+
+补充说明：
+
+- **工具调用的增量**：`tool_use` 内容块通过多个 `input_json_delta` 事件拼接出 JSON 参数，最终在 `content_block_stop` 时结束。客户端应按 `index` 聚合分片。
+- **思考内容**：启用扩展思考后可能出现 `thinking_delta`，并伴随 `signature_delta`；多轮对话回传思考块时需要保留签名。
+- **usage 补全**：在原生 Claude 流式链路中，网关在必要时会补全 `message_delta.usage` 中的 `input_tokens` 与缓存统计，避免部分上游只在 `message_start` 或只在 `message_delta` 中给出完整信息。
+- **心跳注释**：网关可能插入以 `:` 开头的 SSE 注释行（如 `: PING`）用于保活。按 SSE 规范，客户端应忽略无法识别的事件或注释行。
+- **结束判断**：以 `message_stop` 作为正常结束标记；如果收到 `error` 事件或连接提前关闭，应按中断处理。Anthropic 格式不会发送 OpenAI 风格的 `data: [DONE]`。
+
+### 流式事件示例
+
+以下为一次纯文本回答的节选：
+
+```text
+event: message_start
+data: {"type":"message_start","message":{"id":"msg_01xxxxxxxxxxxxxxxx","type":"message","role":"assistant","model":"claude-opus-5","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":24,"output_tokens":1}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"你好！"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":18}}
+
+event: message_stop
+data: {"type":"message_stop"}
+```
+
+更多流式处理、断流与重连建议见 [流式输出](/guide/streaming/)。
+
+## 错误响应
+
+进入转发阶段后的错误遵循 Anthropic 错误结构，HTTP 状态码与上游或网关判断保持一致：
+
+```json
+{
+  "type": "error",
+  "error": {
+    "type": "invalid_request_error",
+    "message": "field messages is required"
+  }
+}
+```
+
+需要注意，鉴权中间件在进入转发前拒绝请求时（缺少或无效 API Key、IP 不在白名单、用户被封禁、无权访问令牌分组等），返回的是网关统一的 `{"error":{"message":"...","type":"new_api_error","code":"..."}}` 结构，而不是上面的 Anthropic 结构。因此请以 HTTP 状态码和 `error` 对象中的信息为准。常见状态码：
+
+| 状态码 | 常见原因 |
+| --- | --- |
+| `400` | 请求体不是合法 JSON，缺少 `model` 或 `messages`，`max_tokens` 非法，或上游认为参数错误。 |
+| `401` | 未提供 API Key，或 Key 无效、已过期、已禁用、固定额度耗尽。 |
+| `403` | Key 的 IP 白名单不匹配、无权访问所选分组、用户被封禁、账户余额或订阅额度不足，或 Key 的模型限制不允许该模型。 |
+| `404` | 路径错误（例如把 base URL 配成了带 `/v1` 的地址，最终请求到 `/v1/v1/messages`）。 |
+| `429` | 触发请求频率、并发限制，或上游限流。 |
+| `500` / `502` / `503` | 网关内部错误、没有可用渠道或上游服务异常；流已开始后可能以 `error` 事件返回。 |
+
+完整错误码与限流说明见 [错误与限流](/start/errors-and-rate-limits/)。
+
+:::caution[注意]
+- `/v1/messages/count_tokens` 在网关中**未开放**，请求该路径会失败；请不要依赖 token 计数接口做发送前预算。
+- Anthropic 原生格式不代表任意模型都能使用：跨协议渠道转换时，`cache_control`、托管工具、`thinking`、`mcp_servers` 等协议特有字段可能被忽略、改写或丢失。涉及这些能力时，请优先选择 `supported_endpoint_types` 含 `anthropic` 的 Claude 模型，并通过小请求实测。
+- 不要把真实的 `sk-...` 密钥写进浏览器端代码、公开仓库或截图；通过环境变量或服务端配置读取。
+:::
+
+## 代码示例
+
+### curl：非流式
+
+```bash title="terminal · 非流式 Messages" frame="terminal"
+curl https://25y.si/v1/messages \
+  -H "x-api-key: $SI_API_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-opus-5",
+    "max_tokens": 512,
+    "system": "你是一个简洁的中文助手。",
+    "messages": [
+      {
+        "role": "user",
+        "content": "用一句话解释什么是 API 网关。"
+      }
+    ]
+  }'
+```
+
+如果使用 Bearer 鉴权，把 `x-api-key: $SI_API_KEY` 换成 `Authorization: Bearer $SI_API_KEY` 即可，两者不必同时发送。
+
+### curl：流式
+
+```bash title="terminal · 流式 Messages" frame="terminal"
+curl -N https://25y.si/v1/messages \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-opus-5",
+    "max_tokens": 512,
+    "stream": true,
+    "messages": [
+      { "role": "user", "content": "你好，请介绍一下你自己。" }
+    ]
+  }'
+```
+
+### curl：工具调用
+
+```bash title="terminal · 带工具的 Messages" frame="terminal"
+curl https://25y.si/v1/messages \
+  -H "x-api-key: $SI_API_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "claude-opus-5",
+    "max_tokens": 512,
+    "tools": [
+      {
+        "name": "get_weather",
+        "description": "查询指定城市当前天气",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "city": { "type": "string", "description": "城市名称" }
+          },
+          "required": ["city"]
+        }
+      }
+    ],
+    "messages": [
+      { "role": "user", "content": "上海现在天气怎么样？" }
+    ]
+  }'
+```
+
+模型如果需要天气信息，会返回 `stop_reason: "tool_use"` 与 `tool_use` 内容块，而不是直接编造结果；客户端执行工具后，把结果作为 `tool_result` 放回下一条 `user` 消息继续请求。
+
+### Python：Anthropic SDK
+
+Anthropic Python SDK 会自动在 `base_url` 后拼接 `/v1/messages`。因此 `base_url` 只写到站点根地址 `https://25y.si`，**不要**带 `/v1`。
+
+```python title="messages.py"
+import os
+from anthropic import Anthropic
+
+client = Anthropic(
+    api_key=os.environ["SI_API_KEY"],   # SDK 以 x-api-key 头发送
+    base_url="https://25y.si",          # 不要写成 https://25y.si/v1
+)
+
+message = client.messages.create(
+    model="claude-opus-5",
+    max_tokens=512,
+    system="你是一个简洁的中文助手。",
+    messages=[
+        {"role": "user", "content": "用一句话解释什么是 API 网关。"}
+    ],
+)
+
+for block in message.content:
+    if block.type == "text":
+        print(block.text)
+```
+
+流式调用可以使用 SDK 的 `client.messages.stream(...)`；SDK 返回的事件类型与上文 SSE 事件一一对应。请使用与你的客户端版本匹配的 SDK 文档。
+
+## 客户端配置：Claude Code 与 Anthropic 兼容客户端
+
+Claude Code 发送的是 Anthropic Messages 请求，内置路径为 `/v1/messages`，所以它的 Base URL 应填写站点根地址 `https://25y.si`，**末尾不要带 `/v1`**。如果误填成 `https://25y.si/v1`，请求会变成 `/v1/v1/messages` 并返回 404。
+
+典型的环境变量配置（不同版本可能略有差异，以所用客户端版本的文档为准）：
+
+```bash title="terminal · Claude Code 环境变量" frame="terminal"
+export ANTHROPIC_BASE_URL="https://25y.si"
+export ANTHROPIC_AUTH_TOKEN="sk-你的密钥"   # 生成 Authorization: Bearer
+export ANTHROPIC_MODEL="claude-opus-5"
+```
+
+- `ANTHROPIC_AUTH_TOKEN` 会让客户端发送 `Authorization: Bearer`，对应本网关的 Bearer 鉴权；`ANTHROPIC_API_KEY` 则发送 `x-api-key`。两者选其一，不要同时配置。
+- `ANTHROPIC_MODEL` 必须与控制台模型列表中的 ID 完全一致，包括点号、连字符和大小写。模型 ID 是否在当前 Key 所属分组可用，也要一并确认。
+- Claude Code 版本差异较大，后台小模型、超时、输出上限等额外环境变量的名称与默认值可能随版本变化，请以客户端官方说明为准；模型方面可参考 [模型与分组](/start/models-and-groups/)。
+- 若客户端只支持 OpenAI 兼容格式，应改用 [Chat Completions](/api/text/chat-completions/)，其 `base_url` 为 `https://25y.si/v1`。
+
+## 与 OpenAI Chat Completions 的主要区别
+
+| 维度 | Claude Messages | OpenAI Chat Completions |
+| --- | --- | --- |
+| 端点 | `POST /v1/messages` | `POST /v1/chat/completions` |
+| SDK / 客户端 | Anthropic SDK、Claude Code、Anthropic 兼容客户端 | OpenAI SDK、Cherry Studio、Cursor、LangChain 以及大多数第三方工具 |
+| 系统提示 | 顶层 `system` 字段 | `messages` 中的 `system` 或 `developer` 角色消息 |
+| 消息角色 | 主要为 `user` 与 `assistant` | `system`、`developer`、`user`、`assistant`、`tool` |
+| 最大输出 | `max_tokens`（建议显式填写） | `max_tokens` 或 `max_completion_tokens`（随模型而定） |
+| 工具定义 | `tools[]` 使用 `input_schema` | `tools[]` 使用嵌套的 `function` 对象与 `parameters` |
+| 工具调用表示 | 内容块 `tool_use`，结果用 `tool_result` 块回传 | 助手消息中的 `tool_calls`，结果用 `role: "tool"` 消息回传 |
+| 推理/思考 | `thinking` 对象（如 `budget_tokens`） | `reasoning_effort` 或模型特有的推理参数 |
+| 流式格式 | 带事件名的 SSE：`message_start`、`content_block_delta`、`message_delta`、`message_stop` 等 | 仅 `data:` 行，承载 `chat.completion.chunk`，以 `data: [DONE]` 结束 |
+| 结束原因 | `end_turn`、`tool_use`、`max_tokens` 等 | `stop`、`tool_calls`、`length`、`content_filter` 等 |
+| 用量字段 | `input_tokens`、`output_tokens`、缓存读写字段 | `prompt_tokens`、`completion_tokens`、`total_tokens`、缓存与推理细分字段 |
+
+如果你的客户端只认 OpenAI 格式，不要强行把 Anthropic 请求体发给 `/v1/chat/completions`，反之亦然；应当选择与客户端匹配的端点。不同协议之间的转换边界与选型建议见 [协议与端点选择](/guide/protocol-compatibility/)。
+
+## 相关链接
+
+- [协议与端点选择](/guide/protocol-compatibility/)：Chat Completions、Responses、Messages 与 Gemini 原生入口的差异和选型。
+- [Chat Completions](/api/text/chat-completions/)：OpenAI 兼容格式的文本生成接口。
+- [Responses API](/api/text/responses/)：OpenAI Responses 格式接口。
+- [流式输出](/guide/streaming/)：SSE 解析、终止判断与断流处理。
+- [工具调用](/guide/tool-calling/)：工具定义、调用与多轮对话。
+- [鉴权与密钥](/start/authentication/)：API Key 的创建与请求头规范。
+- [模型与分组](/start/models-and-groups/)：模型可用性、分组与渠道。
+- [错误与限流](/start/errors-and-rate-limits/)：常见错误码与排查方式。
+- [Claude API 参考：Messages 响应](https://docs.anthropic.com/en/api/messages)（Anthropic 官方文档，字段语义以官网及实际渠道为准）。

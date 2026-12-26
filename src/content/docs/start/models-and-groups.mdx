@@ -1,0 +1,159 @@
+---
+title: 模型与分组
+description: 通过 GET /v1/models 查询当前 API Key 可用模型，理解模型广场、GET /api/pricing、分组可见范围、倍率与官方参考价。
+sidebar:
+  order: 4
+---
+
+同一个账号下，不同 API Key 能调用的模型可能不同。原因不在于 Key 字符串本身，而在于 Key 绑定的**分组**、模型限制，以及模型是否在对应分组上架。本页把「哪里查模型」「分组怎么影响可用性」「倍率和官方价分别是什么」讲清楚。
+
+## 模型广场与定价页
+
+网页端有两个入口：
+
+- **[模型广场 / 定价页](https://25y.si/pricing)**：按模型查看说明、上下文、分组、倍率、官方参考价、折扣与端点类型，适合选型。
+- **公开定价数据 `GET https://25y.si/api/pricing`**：定价页使用的 JSON 数据，适合服务端脚本或动态页面读取当前可见的模型与分组信息。注意路径是 `/api/pricing`，**不是 `/v1/pricing`，也没有 OpenAI 兼容的定价端点**。
+
+`/api/pricing` 是展示与选型用的公开只读数据，不是计费接口，也不是鉴权接口：
+
+- 匿名访问时通常无需登录，返回公开可见的分组与模型；站点可关闭或限制公开访问，以实际返回为准。
+- 它不知道你手里用的是哪把 API Key。判断某把 Key 能否调用某模型，要把模型的 `enable_groups` 与那把 Key 的分组（或 Auto 分组范围）取交集，再以 `GET /v1/models` 或实际请求为准。
+- 价格、上架状态与分组可能随时调整；请每次以实时接口和[模型广场](https://25y.si/pricing)为准，不要写死模型清单或价格。
+
+常用字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `data[].model_name` | 模型 ID，也就是请求体里的 `model`。 |
+| `data[].enable_groups` | 上架该模型的分组列表。 |
+| `data[].supported_endpoint_types` | 模型支持的端点类型，如 `openai`、`anthropic`、`gemini`、`image-generation`、`openai-video` 等。 |
+| `group_ratio` | 当前可见分组的倍率映射：分组名 → 分组倍率。 |
+| `usable_group` | 当前访问者可用的分组及其说明。 |
+| `auto_groups` / `auto_group_chain` | 当前可用于 Auto 分组路由的候选分组与完整链路。 |
+| `data[].quota_type` | 计费类型：`0` 为按 token 等用量计费，`1` 为按次固定价计费。 |
+| `data[].model_ratio` / `completion_ratio` | 传统倍率计费使用的模型倍率与输出倍率；表达式计价模型上这两个字段不一定反映最终单价。 |
+| `data[].model_price` | `quota_type` 为 `1` 时使用的按次固定价。 |
+| `data[].billing_mode` / `billing_expr` | 出现 `tiered_expr` 时表示使用服务端计价表达式；表达式可能包含阶梯、分时、缓存或任务用量规则，不要在客户端解析或复算。 |
+| `data[].original_price` | 管理员配置的官方参考价，仅用于展示与折扣计算，不参与实际扣费；未配置时不出现。 |
+| `original_price_settings` | 官方参考价的展示开关与汇率快照（`enabled`、`show_by_default`、`usd_cny_rate` 等）。 |
+
+完整字段定义、计费模式说明和示例见[模型定价数据](/api/models/pricing/)。
+
+### 读取公开定价数据
+
+下面的脚本按模型名查出它当前挂在哪些分组，并打印分组倍率快照。它不调用推理接口，也不消耗额度：
+
+```python title="pricing_lookup.py"
+import requests
+
+pricing = requests.get("https://25y.si/api/pricing", timeout=20).json()
+target = "deepseek-v4.1-flash-1214"  # 示例模型名，请按需替换
+
+item = next((m for m in pricing["data"] if m["model_name"] == target), None)
+if item is None:
+    raise SystemExit(f"{target} 当前不在公开定价数据中")
+
+print("model:", item["model_name"])
+print("groups:", item.get("enable_groups", []))
+print("endpoints:", item.get("supported_endpoint_types", []))
+print("group ratios:", {g: pricing["group_ratio"].get(g) for g in item.get("enable_groups", [])})
+print("billing mode:", item.get("billing_mode") or "传统倍率/按次")
+# 实际价格以 https://25y.si/pricing 实时展示与服务端账单为准。
+```
+
+:::caution[不要由公开数据推断 Key 权限]
+`/api/pricing` 的公开数据只表示站点层面的上架关系。某把 Key 能否调用模型，还取决于 Key 的分组、Key 的 Auto 分组列表、模型限制与账户状态。请用 `GET /v1/models` 或实际请求验证。
+:::
+
+## GET /v1/models：当前 Key 能调用什么
+
+`GET /v1/models` 使用 API Key 鉴权，返回**当前这把 Key 在请求时刻可用的模型集合**，不是全站模型目录。
+
+```bash
+curl -sS https://25y.si/v1/models \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+响应是 OpenAI 列表结构加上网关扩展字段，典型内容如下（单个模型示意）：
+
+```json title="GET /v1/models 响应示意"
+{
+  "success": true,
+  "object": "list",
+  "data": [
+    {
+      "id": "your-model-id",
+      "object": "model",
+      "created": 1626777600,
+      "owned_by": "custom",
+      "supported_endpoint_types": ["openai"]
+    }
+  ]
+}
+```
+
+模型列表的计算口径：
+
+1. **Key 的固定分组**：只列出该分组已上架的模型；**Key 为 `auto`** 时，列出该 Key 的 Auto 分组列表覆盖的模型（列表为空时沿用站点全局 Auto 链）。
+2. **Key 的模型限制**：开启后，不在允许范围内的模型会被隐藏。
+3. **计费配置与可用性**：模型需要有可用的计费配置；渠道、站点上架状态变化后，列表也可能随之变化。
+
+`data` 的顺序不保证稳定，客户端若要固定展示顺序请自行按 `id` 排序。更完整的字段与 Gemini 兼容列表说明见[模型列表](/api/models/list-models/)。
+
+### 关于 `GET /v1/models/{model}`
+
+网关也注册了 `GET /v1/models/{model}`，但它查询的是静态模型目录映射，**不校验当前 Key 的分组和模型限制**；对未收录的模型 ID 还可能以 HTTP 200 返回一个 `error` 对象，而不是 404。因此它只适合做模型 ID 拼写或详情核对，**不要用单模型查询判断某把 Key 能不能调用该模型**；可用性判断请以 `GET /v1/models` 与实际请求为准。
+
+## 分组如何决定可用模型
+
+分组是 **API Key 的属性**：创建 Key 时选择，或之后在控制台修改；请求体里没有 `group` 字段。同一个模型可以出现在多个分组里，同一个账号也可以为不同任务创建不同分组的 Key。
+
+| 场景 | 结果 | 处理方式 |
+| --- | --- | --- |
+| Key 绑定固定分组，模型在该分组的 `enable_groups` 中 | 模型会出现在 `/v1/models` 中，实际请求在渠道可用时成功。 | 直接用该 Key；按该分组的倍率/价格计费。 |
+| Key 绑定固定分组，模型不在该分组上架 | 模型不会出现在该 Key 的列表里。直接调用通常返回 `404` 或 `503`，错误码 `model_not_found`。 | 新建一把包含目标分组的 Key，或在 Key 上改分组。 |
+| Key 为 `auto`，目标分组在 Key 的 Auto 分组列表里 | 该分组的模型会出现在列表中；请求按 Auto 列表顺序尝试路由。 | 确保目标分组已加入该 Key 的 Auto 列表。 |
+| Key 为 `auto`，目标分组不在 Auto 列表里 | 目标模型通常不可见、不可调用；如果 Auto 列表为空，则沿用站点全局 Auto 链，仍不保证包含所有分组。 | 在 Key 上把目标分组加入 Auto 列表，或改用固定分组的 Key。 |
+| Key 开启了模型限制，目标模型不在允许列表里 | 模型不出现在列表里；直接调用返回 `403`，错误信息提示 Key 无权访问该模型。 | 在 Key 的模型限制中加入目标模型，或关闭限制。 |
+
+两个常见例子：
+
+- **文本模型**：国模系列模型常出现在 `国模 ...` 分组下，但每个型号具体挂在哪些分组并不相同；以 `/api/pricing` 的 `enable_groups` 与控制台分组下拉为准。不要用同一把只绑定某个分组（或只绑定少数 `auto` 分组）的 Key 去调用不在其中的模型。
+- **官链视频**：当前公开定价中 `happywan-480p-gl` 只挂在 `视频` 分组。调用它需要一把分组为 `视频` 的 Key，或一把 `auto` 列表包含 `视频` 的 Key；聊天用的 Key 通常不能调用视频模型。
+
+站点不承诺某个模型在任意分组都可用。某模型在某分组不可用时，即使它在定价页可见于其它分组，也不能通过修改请求体来「切换分组」；请求只会按你手里这把 Key 的分组/ Auto 列表来路由。
+
+## 倍率、分组倍率、官方价与站内价
+
+看价格时最容易混淆的是四个概念。它们来自不同字段，用途也不同：
+
+### 分组倍率
+
+`group_ratio[分组名]` 是**分组倍率**，用于把模型基准价格按分组缩放。同一模型在不同分组的价格差异，很多来自这个值；分组倍率可能调整，也可能出现免费或促销分组。
+
+### 模型倍率、输出倍率与表达式
+
+- 对使用**传统倍率**计费的模型（`quota_type` 为 `0`，且没有 `tiered_expr` 表达式）：
+  - 输入基准价（美元/百万 token）可由 `model_ratio × 2 × 分组倍率` 理解；
+  - 输出价 = 输入基准价 × `completion_ratio`；
+  - 缓存读写、图片、音频等若配置了对应倍率字段，按各自倍率另算。
+- 对使用**表达式计价**的模型（`billing_mode` 为 `tiered_expr`，且有 `billing_expr`）：单价由服务端表达式计算，可能随输入/输出 token、缓存命中、上下文阶梯、时段（峰谷/高峰）或任务用量（例如视频按秒）变化。这时 `model_ratio`、`completion_ratio` 不一定等于最终单价，**不要只用模型倍率手算这类模型的费用**。
+- 对使用**按次固定价**的模型（`quota_type` 为 `1`，使用 `model_price`）：按每次请求/任务计费，而不是按 token 逐项相加。
+
+`billing_expr` 是服务端规则，客户端不要解析或复算它来对账；报价请以定价页展示、`/api/pricing` 实时数据和实际账单为准。
+
+### 官方参考价与站内实付价
+
+`original_price` 是管理员配置的**官方参考价**（带币种、输入/输出/缓存读写/按次价格等字段，仅用于展示原价与折扣）。它**不参与实际扣费**，且是否默认展示由 `original_price_settings.enabled`、`show_by_default` 和访客开关决定。
+
+站内实际扣费由服务端按模型定价配置（倍率、固定价或表达式）与分组规则（分组倍率、可能的强制价或附加规则）结合最终实际用量结算。由于币种换算、时段、阶梯与分组规则都可能不同，**官方参考价的折扣只作选型参考，不是固定报价**；实际费用以服务端结算与账单为准。价格随时可能调整，请不要在代码或文档里写死具体价格。
+
+## 为不同用途选 Key 的流程
+
+1. 在[模型广场](https://25y.si/pricing)按任务选定 1–2 个候选模型，记下模型 ID 和它所在的分组。
+2. 在控制台创建 Key：固定分组就选目标分组；想用 `auto` 就把目标分组加入该 Key 的 Auto 分组列表。
+3. 需要时给 Key 加模型限制、IP 白名单、过期时间或有限额度，减少泄露或误用的影响面。
+4. 用 `GET /v1/models` 确认目标模型出现在该 Key 的列表里。
+5. 发起实际请求；若报 `model_not_found`，回到第 1 步核对模型的 `enable_groups` 与 Key 分组。
+
+客户端接入与代码示例见 [SDK 与客户端](/guide/sdk-and-clients/)；错误处理见[错误响应与限流](/start/errors-and-rate-limits/)。

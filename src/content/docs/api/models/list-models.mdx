@@ -1,0 +1,225 @@
+---
+title: 模型列表
+description: 通过 GET /v1/models 查询当前 API Key 可用的模型，并了解单模型查询、Gemini 模型列表的兼容形式与常见错误。
+sidebar:
+  order: 1
+---
+
+`GET /v1/models` 返回当前 API Key 在所属分组下可调用的模型列表。它适合用来生成客户端里的模型下拉框、确认某个模型 ID 的拼写，或在排查“这个模型为什么调不通”时核对权限。
+
+返回结果会随 Key 的分组、模型权限与站点上架情况变化，**只代表该 Key 在请求时刻的可用集合，不是全站模型清单**。网页浏览请前往[模型广场](https://25y.si/pricing)。
+
+## 接口一览
+
+| 方法与路径 | 返回格式 | 说明 |
+| --- | --- | --- |
+| `GET https://25y.si/v1/models` | OpenAI 兼容 | 推荐入口。返回当前 Key 可用模型的完整列表。 |
+| `GET https://25y.si/v1/models/{model}` | OpenAI 兼容 | 查询单个模型对象；注意事项见下文“查询单个模型”。 |
+| `GET https://25y.si/v1beta/models` | Gemini 兼容 | 以 Gemini SDK 期望的结构返回同一批可用模型。 |
+| `GET https://25y.si/v1beta/openai/models` | OpenAI 兼容 | 与 `/v1/models` 相同的 OpenAI 列表结构。 |
+
+## 鉴权
+
+模型列表接口都需要有效的 API Key。推荐统一使用 Bearer：
+
+```bash
+curl https://25y.si/v1/models \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+为兼容不同客户端，模型列表还接受以下写法：
+
+- `x-api-key: $SI_API_KEY`：仅 `x-api-key` 时按 OpenAI 格式返回；同时携带 `anthropic-version` 时按 Anthropic 列表格式返回，`data[]` 元素为 `id`、`created_at`、`display_name`、`type`，顶层另含 `first_id`、`last_id`、`has_more`。
+- `x-goog-api-key: $SI_API_KEY` 或查询参数 `?key=$SI_API_KEY`：按 Gemini 格式返回，详见下文“Gemini 兼容列表”。
+
+:::tip[推荐做法]
+服务端请求固定使用 `Authorization: Bearer $SI_API_KEY`。不要把 Key 写进浏览器前端代码、URL 或日志；URL 中的 `key` 仅用于兼容 Gemini 客户端，可能被访问日志记录下来。
+:::
+
+## 请求
+
+- **请求体**：无。
+- **分页**：无分页参数，一次返回当前可用集合。
+- **单模型查询**：`GET /v1/models/{model}` 的路径参数为模型 ID，取自列表里的 `id`。
+
+## 响应：OpenAI 兼容格式
+
+成功时返回 HTTP 200，结构如下（示例只展示一个模型）：
+
+```json title="GET /v1/models"
+{
+  "success": true,
+  "object": "list",
+  "data": [
+    {
+      "id": "your-model-id",
+      "object": "model",
+      "created": 1626777600,
+      "owned_by": "custom",
+      "supported_endpoint_types": ["openai"]
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `success` | boolean | 网关扩展字段；成功时为 `true`。 |
+| `object` | string | 固定为 `list`。 |
+| `data` | array | 当前 Key 可用的模型对象，可能为空数组。 |
+| `data[].id` | string | 模型 ID。调用接口时把它作为请求体的 `model` 字段。 |
+| `data[].object` | string | 模型对象类型，值为 `model`。 |
+| `data[].created` | integer | 模型目录时间戳（Unix 秒）。内置模型使用固定值，不代表模型发布日期。 |
+| `data[].owned_by` | string | 模型归属或提供方标识，例如渠道名、`custom`。仅作展示与排查线索。 |
+| `data[].supported_endpoint_types` | string[] | 网关扩展字段，列出该模型支持的端点类型，例如 `openai`、`anthropic`、`gemini`、`image-generation`、`openai-video` 等。应根据它判断模型是否适合你要调用的接口。 |
+
+:::note[字段兼容性]
+`success` 和 `supported_endpoint_types` 是二五云SI 在 OpenAI 列表结构上的扩展字段。忽略它们的 OpenAI SDK 仍可正常读取 `object` 与 `data[].id`。
+:::
+
+## 哪些模型会出现在列表里
+
+`data` 不是静态目录，而是按当前请求的 Key 计算出的可用集合：
+
+1. **Key 的分组**：Key 绑定固定分组时，只列出该分组已上架的模型；Key 使用 Auto 分组时，列出 Auto 可用分组覆盖的模型。
+2. **Key 的模型权限**：如果 Key 开启了模型限制，不在允许范围内的模型会被隐藏。
+3. **计费配置与可用性**：模型通常需要具备可用的计费配置；站点上架状态、分组与渠道可用性变化后，模型可能从列表中增加或消失。
+
+因此同一账号下，不同分组、不同 Key 的模型列表可能不同。它与[模型定价数据](/api/models/pricing/)的视图口径也不同：定价接口面向展示与选型，并按当前访问者的可见范围过滤；**某个模型当前能否被这个 Key 调用，以 `/v1/models` 或实际请求为准**。模型广场用于网页浏览，不能当作权限凭证。
+
+:::caution[注意顺序]
+`data` 的返回顺序不保证稳定。需要固定展示顺序时，请在客户端按 `id` 或自己的规则排序，不要依赖响应中的先后次序。
+:::
+
+## 查询单个模型
+
+`GET /v1/models/{model}` 返回单个模型对象，包含 `id`、`object`、`created`、`owned_by` 等基础字段；其中 `supported_endpoint_types` 通常为 `null`，端点类型请以列表接口或[模型定价数据](/api/models/pricing/)为准。使用 `x-api-key` 且同时携带 `anthropic-version` 时，会返回 Anthropic 风格对象：
+
+```json title="Anthropic 风格（仅当同时携带 x-api-key 与 anthropic-version）"
+{
+  "id": "your-model-id",
+  "created_at": "2021-07-20T10:40:00Z",
+  "display_name": "your-model-id",
+  "type": "model"
+}
+```
+
+单模型查询有两点需要注意：
+
+- 它在模型目录中按 ID 匹配，**不校验当前 Key 的分组和模型限制**。返回了对象并不代表这个 Key 现在就能调用该模型，仍应以 `/v1/models` 或实际请求为准。
+- 未收录的模型 ID 返回的是 **HTTP 200 加一个错误对象**，不是 404：
+
+```json
+{
+  "error": {
+    "message": "The model 'your-model-id' does not exist",
+    "type": "invalid_request_error",
+    "param": "model",
+    "code": "model_not_found"
+  }
+}
+```
+
+因此不要只用单模型查询的结果判断“模型可用”；它适合展示模型详情或做 ID 拼写核对。
+
+## Gemini 兼容列表
+
+Gemini SDK 或 Gemini 兼容客户端可请求 `GET /v1beta/models`，使用 `x-goog-api-key`、`?key=` 或 Bearer 均可：
+
+```json title="GET /v1beta/models"
+{
+  "models": [
+    {
+      "name": "your-model-id",
+      "displayName": "your-model-id",
+      "description": null,
+      "inputTokenLimit": null,
+      "outputTokenLimit": null,
+      "supportedGenerationMethods": null
+    }
+  ],
+  "nextPageToken": null
+}
+```
+
+这是兼容适配层，不是 Gemini 官方目录的完整镜像：
+
+- `models[].name` 直接是模型 ID，不带 `models/` 前缀，可直接作为请求中的模型名。
+- 适配层只填充 `name` 与 `displayName`，其余字段为 `null`；没有上下文长度、模态、端点类型或价格信息。
+- `nextPageToken` 目前固定为 `null`，不需要翻页。
+
+需要描述、能力、上下文长度、端点类型或价格时，请使用 `/v1/models` 或[模型定价数据](/api/models/pricing/)。
+
+## 示例
+
+### curl
+
+```bash title="获取当前 Key 的可用模型"
+curl -sS https://25y.si/v1/models \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+```bash title="查询单个模型（OpenAI 风格）"
+curl -sS "https://25y.si/v1/models/your-model-id" \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+```bash title="Gemini 兼容列表"
+curl -sS https://25y.si/v1beta/models \
+  -H "x-goog-api-key: $SI_API_KEY"
+```
+
+### Python
+
+```python title="列出当前 Key 的可用模型"
+import os
+
+import requests
+
+BASE = "https://25y.si/v1"
+API_KEY = os.environ["SI_API_KEY"]
+headers = {"Authorization": f"Bearer {API_KEY}"}
+
+resp = requests.get(f"{BASE}/models", headers=headers, timeout=30)
+if resp.status_code == 401:
+    raise SystemExit("API Key 无效或不可用，请到控制台检查。")
+resp.raise_for_status()
+
+models = resp.json().get("data", [])
+print(f"当前 Key 可用模型：{len(models)} 个")
+for item in sorted(models, key=lambda m: m["id"]):
+    endpoints = ", ".join(item.get("supported_endpoint_types") or [])
+    print(f"- {item['id']}  [{endpoints or '未标注端点类型'}]")
+
+# 按端点类型筛选，例如找出走 /v1/videos 的视频模型
+video_models = [
+    item["id"]
+    for item in models
+    if "openai-video" in (item.get("supported_endpoint_types") or [])
+]
+print("视频模型：", video_models)
+```
+
+## 常见错误
+
+| 现象 | 常见原因 | 处理方式 |
+| --- | --- | --- |
+| HTTP 401，`{"error":{"message":"Invalid token (request id: ...)","type":"new_api_error","code":""}}` | 未携带 Key、Key 拼写错误、Key 已禁用或不可用。`message` 的措辞可能随语言配置变化。 | 检查请求头与 Key 状态；不要用同一个无效 Key 反复重试。 |
+| HTTP 403 | Key 的分组不可用、账号被禁用、来源 IP 不在 Key 的 IP 白名单内等。 | 到控制台核对 Key 的分组、IP 限制与账号状态。 |
+| HTTP 429 | 触发全局或模型请求限流。 | 读取 `Retry-After`（如有）并指数退避重试，降低请求频率。 |
+| HTTP 5xx | 网关或后端临时异常。 | 适当退避后重试；不要高频轮询。 |
+| HTTP 200，但 `data` 为 `[]` | 当前 Key 的分组没有任何可用模型，或 Key 的模型限制排除了全部模型。 | 检查 Key 绑定分组、Auto 分组与模型限制；用 `/api/pricing` 对照该分组的上架范围。 |
+| HTTP 200，但只有 `error.code = "model_not_found"` | 单模型查询的 ID 不在模型目录中。 | 以 `/v1/models` 返回的 `data[].id` 为准。 |
+| 出现 `error` 对象而非 `data` | 单模型查询未命中，或返回了其他错误结构。 | 先判断响应里是否有 `data` 数组，再决定是否解析为错误。 |
+
+空列表本身不是错误：它表示“这个 Key 当前没有可调用模型”。如果预期某个模型应出现，请依次核对：
+
+1. Key 的分组是否正确（或 Auto 分组是否覆盖对应分组）；
+2. Key 是否开启了模型限制；
+3. 模型广场或 `/api/pricing` 中该模型是否在售、`enable_groups` 是否包含该分组。
+
+## 相关文档
+
+- [模型定价数据](/api/models/pricing/)：模型描述、分组、端点类型、计费模式与参考价。
+- [模型与分组](/start/models-and-groups/)：分组、模型权限与调用范围。
+- [视频任务](/guide/video-tasks/) 与 [官链视频完整示例](/cookbook/video-official-link/)：按端点类型选择模型与调用方式。

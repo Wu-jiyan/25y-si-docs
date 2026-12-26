@@ -1,0 +1,221 @@
+---
+title: DeepSeek 联网搜索
+description: 通过 POST /v1/tools/search 调用 DeepSeek Web Search Tool API，按查询返回带摘要、来源与权威度评分的结构化结果。
+sidebar:
+  order: 1
+---
+
+`POST /v1/tools/search`
+
+调用 DeepSeek 官方 Web Search Tool API 的网关入口。这是一个独立的原生 JSON 工具接口，不是 Chat Completions：请求体不需要 `model`，网关按路径内部路由到 `deepseek-search` 完成计费，并将请求体原样转发给上游、将结果原样返回。
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `POST /v1/tools/search` |
+| 接入地址 | `https://25y.si/v1/tools/search` |
+| 请求类型 | `application/json` |
+| 鉴权 | `Authorization: Bearer $SI_API_KEY`，见[鉴权](/start/authentication/) |
+| 内部路由与计费名 | `deepseek-search`（请求体无需传 `model`） |
+| 响应 | JSON，非流式 |
+
+:::caution[可用性取决于渠道]
+本能力取决于所选渠道的上游是否真正提供 `/v1/tools/search`。部分上游渠道未开通该端点，或仅支持旧版、纯文本搜索，可能出现模型不可用、渠道不支持、404/405 或 5xx 等错误。请以模型列表、渠道说明与实际测试为准，并确认 `deepseek-search` 在当前令牌所属分组中已开放。
+:::
+
+## 鉴权
+
+使用二五云SI 控制台签发的 API Key，并在请求头中携带：
+
+- `Authorization: Bearer $SI_API_KEY`：必填，用于网关鉴权。
+- `Content-Type: application/json`：必填，声明请求体为 JSON。
+
+API Key 的获取与管理见[鉴权](/start/authentication/)。
+
+## 请求体
+
+请求体为 JSON 对象。文本搜索（默认）字段如下：
+
+| 字段 | 类型 | 必填 | 默认 | 说明 |
+| --- | --- | --- | --- | --- |
+| `query` | string | 条件必填 | — | 搜索查询词。`type` 为 `text`（默认）或 `text_to_image` 时必填；`image_to_image` 时作为可选辅助文本。必须包含 1 到 10000 个 Unicode 字符，且不能全为空白。支持查询运算符，见下文。 |
+| `count` | integer | 否 | `10` | 返回结果数量，范围 1 到 50。`count` 不影响单次计费。 |
+| `type` | string | 否 | `text` | 搜索类型。`text` 为文本搜索；新版官方接口还定义了 `text_to_image` 与 `image_to_image` 图像搜索，是否可用取决于上游版本与渠道支持。普通文本搜索可省略该字段。 |
+| `ori_question` | string | 否 | — | 触发本次搜索的用户原始问题，1 到 10000 个字符，可提升查询理解；`null` 等价于不提供。 |
+| `localization` | string | 否 | `""` | 可选的 IP 地址字符串，用于将搜索结果本地化；省略或空字符串表示不指定。 |
+| `need_content` | boolean | 否 | `false` | 是否在 `content` 中返回页面正文。为 `false` 时文本搜索的 `content` 为空字符串；为 `true` 时响应体积和耗时可能增加。 |
+| `image` | object | 否 | — | 仅图像搜索（`image_to_image`）使用：查询图片，需且只能提供 `url` 或 `base64` 之一；另可用 `region` 指定相对坐标裁切范围。普通文本搜索不要发送。 |
+
+请求体不要包含 `model`。本接口的路由与计费始终按 `deepseek-search` 处理；即使请求体带有 `model`，也不会切换到其他模型或改变计费路由。
+
+:::note[关于图像搜索]
+截至本页更新时，DeepSeek 官方文档已增加图像搜索：`type` 设为 `text_to_image`（以文搜图）或 `image_to_image`（以图搜图）。本网关只原样透传请求体，不做额外转换，因此图像搜索能否使用取决于所选上游渠道的实际版本；部分渠道可能仅支持文本搜索。图像搜索的请求体同样不需要 `model`，计费仍按请求次数处理，具体以上游与平台账单为准。
+:::
+
+### 查询运算符
+
+`query` 会连同查询语法原样转发给上游搜索引擎，可使用以下运算符，多个运算符可以组合：
+
+| 运算符 | 示例 | 说明 |
+| --- | --- | --- |
+| `site:` | `DeepSeek site:github.com` | 限定结果来自指定站点；多个站点用空格分隔并用 `OR` 连接，例如 `DeepSeek site:github.com OR site:huggingface.co` |
+| `-site:` | `DeepSeek -site:example.com` | 排除指定站点；多个站点用空格分隔 |
+| `-` | `DeepSeek -advertisement` | 排除包含指定词的页面；多个词用空格分隔 |
+| `"..."` | `DeepSeek "release notes"` | 精确短语匹配；多个短语用空格分隔 |
+| `lang:` | `DeepSeek lang:zh,en` | 限定语言代码；多个用逗号分隔 |
+| `after:` | `DeepSeek after:2025` 或 `after:2025-01-01` | 限定发布时间晚于指定日期 |
+| `before:` | `DeepSeek before:2026` 或 `before:2026-06-01` | 限定发布时间早于指定日期 |
+
+## 响应
+
+成功时返回 HTTP 200 与 `application/json`。顶层字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `type` | string | 本次搜索的类型，例如 `text`；图像搜索会返回对应类型 |
+| `results` | array | 搜索结果数组；无匹配结果时为空数组 `[]` |
+
+`results` 中每条结果（文本搜索）的字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `rerank_score` | number | 相关性评分，范围 0 到 3，综合相关性、权威度与时效性等信号；`1.5` 及以上通常视为高质量结果 |
+| `title` | string | 结果标题 |
+| `url` | string | 结果 URL；图像搜索时为图片所在页面的 URL |
+| `snippet` | string | 与查询相关的短摘要，通常约 100 到 200 字符，适合界面展示 |
+| `summary` | string | 与查询相关的长摘要，通常约 600 到 800 字符，适合交给模型阅读 |
+| `content` | string | 页面正文；`need_content` 为 `false` 或正文不可用时为空字符串。图像搜索时该字段为文本与图片片段组成的数组 |
+| `site_name` | string 或 null | 站点名称，无法获取时为 `null` |
+| `site_icon` | string 或 null | 站点图标 URL，无法获取时为 `null` |
+| `date` | string 或 null | 发布时间，UTC+8 的 RFC 3339 格式（带 `+08:00` 偏移），未知时为 `null` |
+| `authority` | integer | 页面权威度等级，范围 0 到 4；`-1` 表示未知，`3` 及以上表示高权威来源 |
+
+图像搜索时，每条结果还会包含 `image` 对象，其中可能有 `originurl`、`image_alt`、`url`、`thumbnail_url` 等字段；其结构与可用性以上游实际返回和官方当时文档为准。
+
+响应示例（文本搜索）：
+
+```json
+{
+  "type": "text",
+  "results": [
+    {
+      "rerank_score": 2.3,
+      "title": "DeepSeek V4 发布说明",
+      "url": "https://example.com/deepseek-v4",
+      "snippet": "DeepSeek V4 正式发布，支持工具调用与更长上下文。",
+      "summary": "DeepSeek 发布 V4 模型，改进了工具调用和长上下文能力，适用于智能体工作流。",
+      "content": "",
+      "site_name": "Example News",
+      "site_icon": "https://example.com/favicon.ico",
+      "date": "2026-06-01T08:00:00+08:00",
+      "authority": 3
+    }
+  ]
+}
+```
+
+无匹配结果时返回空数组：
+
+```json
+{
+  "type": "text",
+  "results": []
+}
+```
+
+## 计费
+
+- 按成功请求次数计费，不按 token 或返回结果条数计费。
+- 仅当上游返回成功响应且 `results` 为非空数组时，按 `deepseek-search` 对应的请求价结算一次；`results` 为空、请求失败或超时不计费，预扣额度会释放。
+- `count` 只控制返回结果数量，不影响单次价格。具体单价与分组倍率以[定价页](/api/models/pricing/)和实际账单为准。
+
+## 示例
+
+### curl
+
+```bash title="curl · 文本搜索"
+export SI_API_KEY="<你的二五云SI API Key>"
+
+curl https://25y.si/v1/tools/search \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "DeepSeek V4 发布 site:deepseek.com",
+    "count": 5,
+    "need_content": false
+  }'
+```
+
+### Python
+
+```python title="python · 文本搜索"
+import os
+
+import requests
+
+resp = requests.post(
+    "https://25y.si/v1/tools/search",
+    headers={
+        "Authorization": f"Bearer {os.environ['SI_API_KEY']}",
+        "Content-Type": "application/json",
+    },
+    json={
+        "query": "DeepSeek V4 发布",
+        "count": 5,
+        "need_content": False,
+    },
+    timeout=60,
+)
+resp.raise_for_status()
+
+data = resp.json()
+for item in data.get("results", []):
+    print(item.get("title"), item.get("url"))
+```
+
+示例中的查询词与 `example.com` 域名仅用于演示，不指向真实项目。
+
+## 错误
+
+错误响应遵循 OpenAI 兼容的错误格式，例如：
+
+```json
+{
+  "error": {
+    "message": "'count' must be between 1 and 50",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": "invalid_request_error"
+  }
+}
+```
+
+| 状态码 | 常见原因 |
+| --- | --- |
+| 400 | 请求头或请求体非法：JSON 解析失败、`query` 缺失、为空、全为空白或超长、`count` 超出 1 到 50、字段类型错误等。网关做基础校验，具体字段多由上游校验并返回 |
+| 401 | 未携带 API Key、格式错误或 Key 无效；上游鉴权失败也可能映射为 401 |
+| 402 | 账户余额或可用额度不足（平台或上游） |
+| 403 | 当前分组或令牌无权使用该模型，或上游拒绝访问 |
+| 404 | 模型或分组未开放、当前分组没有可用渠道，或上游未提供该端点 |
+| 408 | 读取请求体超时（上游返回） |
+| 413 | 请求体过大 |
+| 429 | 触发平台限流或上游搜索 QPS 限制；可退避后重试 |
+| 5xx | 上游内部错误、上游超时（如 504）或网关异常；可退避重试 |
+
+错误对象可能由上游或平台生成，`message` 以实际返回为准。对于 408、429 与 5xx 可等待后重试；其他 4xx 请先修正请求、鉴权、额度或模型配置，不要盲目重试。
+
+## 注意事项
+
+- 本接口是独立的搜索工具 API，不是 Chat Completions：不要发送 `messages`、`tools`、`model` 等对话参数，它不会返回模型生成的对话内容。
+- 接口为一次性 JSON 响应，不支持流式。
+- 请先确认当前分组已开放 `deepseek-search`，且所选渠道确实支持 `/v1/tools/search`；否则可能返回模型不可用或渠道不支持类错误。
+- 当 `need_content` 为 `true` 时，响应会包含页面正文，体积可能明显增大，请根据实际需要开启。
+
+## 相关页面
+
+- [DeepSeek 网页抓取](/api/tools/deepseek-fetch/)
+- [Alpha 搜索](/api/tools/alpha-search/)
+- [Chat Completions](/api/text/chat-completions/)
+- [鉴权](/start/authentication/)
+- [模型与分组](/start/models-and-groups/)
+- [模型列表](/api/models/list-models/) · [定价](/api/models/pricing/)
+- [错误与限流](/start/errors-and-rate-limits/)

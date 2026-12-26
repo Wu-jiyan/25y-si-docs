@@ -1,0 +1,416 @@
+---
+title: Gemini 原生接口
+description: "使用 /v1beta/models/{model}:generateContent、:streamGenerateContent 与 :embedContent 等 Gemini 原生格式调用 Gemini 模型，包含鉴权、请求响应字段与流式说明。"
+sidebar:
+  order: 5
+---
+
+二五云SI 在 `https://25y.si/v1beta` 下提供 Gemini 原生格式的文本生成与向量接口，并在 `GET /v1beta/models` 提供模型列表。使用 Google Gemini 原生请求格式的客户端可以沿用 `contents`、`parts`、`systemInstruction`、`generationConfig` 等结构，把域名和密钥替换为二五云SI 的地址与 API Key。
+
+:::note[适用模型与分组]
+原生 Gemini 入口主要面向 Gemini 系列模型，例如 `gemini-4-neon`、`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-4-helium`，它们通常位于 Gemini 相关分组（如 Gemini、Gemini Ultra）。**并非所有模型或分组都支持原生 Gemini 格式**：实际可调用性取决于模型列表中该模型是否已启用、当前 Key 所属分组是否包含该模型，以及对应渠道是否支持 Gemini 原生协议或协议转换。优先选择 `supported_endpoint_types` 包含 `gemini` 的模型；其他模型请改用 [Chat Completions](/api/text/chat-completions/)。
+:::
+
+## 端点一览
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `POST` | `/v1beta/models/{model}:generateContent` | 非流式文本生成。 |
+| `POST` | `/v1beta/models/{model}:streamGenerateContent?alt=sse` | 流式文本生成，返回 SSE。 |
+| `POST` | `/v1beta/models/{model}:embedContent` | 单条文本向量计算（仅 Gemini 向量模型）。 |
+| `POST` | `/v1beta/models/{model}:batchEmbedContents` | 批量文本向量计算（仅 Gemini 向量模型）。 |
+| `GET` | `/v1beta/models` | 以 Gemini 格式列出当前 Key 可用的模型。 |
+
+不支持的入口：
+
+- `POST /v1beta/models/{model}:countTokens` **未实现**，网关会在鉴权前直接返回 404，请不要调用。
+- `/v1beta/openai/...` 只提供 `GET /v1beta/openai/models` 模型列表，**不存在** `/v1beta/openai/chat/completions` 等 OpenAI 兼容转发路径。需要 OpenAI 格式调用 Gemini 模型时，请使用 `POST https://25y.si/v1/chat/completions`，详见下文。
+
+:::tip[模型名放在路径里]
+原生 Gemini 文本生成请求没有请求体 `model` 字段（向量接口请求体中的 `model` 可省略，见下文）。`{model}` 从路径中的 `models/` 之后、`:` 之前提取，例如 `/v1beta/models/gemini-4-neon:generateContent` 的模型名是 `gemini-4-neon`。模型 ID 必须与模型列表完全一致。
+:::
+
+## 鉴权
+
+Gemini 原生路径（以 `/v1beta/models` 开头）支持以下三种凭证传递方式，任选其一：
+
+| 方式 | 示例 | 说明 |
+| --- | --- | --- |
+| 请求头 `x-goog-api-key` | `x-goog-api-key: sk-...` | Gemini 原生风格，**推荐**。 |
+| 查询参数 `key` | `?key=sk-...` | 兼容 Google 客户端；密钥会出现在 URL 中，可能被日志或代理记录，生产环境建议改用请求头。 |
+| Bearer 鉴权 | `Authorization: Bearer sk-...` | 与二五云SI 其他 `/v1` 接口一致。 |
+
+- 上述三种方式都必须使用二五云SI 控制台签发的 `sk-...` 密钥，而不是 Google AI Studio 的密钥。
+- 同时传入多种凭证时，最终生效优先级为：`x-goog-api-key` 最高，其次是查询参数 `key`，最后是 `Authorization`；只传一种即可。
+- 请求体统一为 `Content-Type: application/json`。流式请求也不需要额外的 `Accept` 头。
+- 完整密钥与分组权限说明见 [鉴权与密钥](/start/authentication/)。
+
+## 文本生成请求
+
+`POST /v1beta/models/{model}:generateContent` 与 `:streamGenerateContent?alt=sse` 共用同一套请求体结构。标准写法为 camelCase；网关对部分常用字段（如 `system_instruction`、`inline_data`、`mime_type`、`max_output_tokens`、`thinking_config`）也兼容 snake_case，但建议统一使用 camelCase。
+
+### 顶层字段
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `contents` | array | 是 | 对话内容数组，元素包含 `role` 与 `parts`。`role` 取 `user` 或 `model`；首条未指定 `role` 时默认按 `user` 处理。 |
+| `systemInstruction` | object | 否 | 系统指令，形如 `{"parts":[{"text":"..."}]}`；也接受 `system_instruction`。 |
+| `generationConfig` | object | 否 | 生成参数，见下表；省略时使用模型默认值。 |
+| `safetySettings` | array | 否 | 安全过滤设置，元素为 `{"category":"HARM_CATEGORY_...","threshold":"BLOCK_..."}`；具体类别与阈值由上游模型支持。 |
+| `tools` | array | 否 | 工具声明数组。自定义函数工具形如 `{"functionDeclarations":[{"name":"...","description":"...","parameters":{...}}]}`；内置工具（如 `googleSearch`、`urlContext`、`codeExecution`）能否使用取决于渠道与模型。 |
+| `toolConfig` | object | 否 | 工具调用配置，如 `{"functionCallingConfig":{"mode":"AUTO","allowedFunctionNames":["..."]}}`；`mode` 可为 `AUTO`、`ANY`、`NONE`（具体支持以模型为准）。 |
+
+### `contents[].parts[]` 常用内容块
+
+| Part 字段 | 结构 | 说明 |
+| --- | --- | --- |
+| `text` | `{"text":"你好"}` | 文本输入。 |
+| `inlineData` | `{"inlineData":{"mimeType":"image/png","data":"<base64>"}}` | 内联二进制数据，适用于图片、音频、PDF 等；是否支持按模型而定。 |
+| `fileData` | `{"fileData":{"mimeType":"image/jpeg","fileUri":"https://..."}}` | 通过 URL 或已上传文件引用媒体，是否支持取决于模型与渠道。 |
+| `functionCall` | `{"functionCall":{"name":"get_weather","args":{"city":"上海"}}}` | 模型发起的函数调用（通常出现在响应中，也可回传历史）。 |
+| `functionResponse` | `{"functionResponse":{"name":"get_weather","response":{"temperature":22}}}` | 客户端回传的函数执行结果。 |
+| `executableCode` / `codeExecutionResult` | 见对应上游模型文档 | 代码执行类工具的输出与结果，仅支持代码执行的模型可用。 |
+
+### `generationConfig` 常用字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `temperature` | number | 采样温度。 |
+| `topP` | number | 核采样阈值。 |
+| `topK` | number | 仅从概率最高的 K 个 token 中采样。 |
+| `maxOutputTokens` | integer | 最大输出 token 数；受网关上限保护。 |
+| `candidateCount` | integer | 候选项数量；多数对话模型仅支持 1。 |
+| `stopSequences` | string[] | 停止序列。 |
+| `responseMimeType` | string | 响应媒体类型，例如 `application/json` 用于 JSON 模式。 |
+| `responseSchema` / `responseJsonSchema` | object | 结构化输出 schema，与 `responseMimeType` 配合使用；支持情况按模型与上游而定。 |
+| `presencePenalty` / `frequencyPenalty` | number | 存在惩罚与频率惩罚。 |
+| `seed` | integer | 随机种子，支持的取值范围取决于上游。 |
+| `thinkingConfig` | object | 思考配置，如 `{"thinkingBudget":1024,"includeThoughts":true}`；也可用 `thinkingLevel` 指定思考档位。仅支持思考配置的模型生效，网关会按模型归一化部分取值。 |
+| `mediaResolution` | string | 媒体解析档位（图片/视频 token 计费与输入分辨率相关时使用）。 |
+| `responseModalities` | string[] | 输出模态，如 `["TEXT"]`；多模态输出模型可按上游支持设置。 |
+| `speechConfig` / `imageConfig` | object | 语音或图像输出的扩展配置，仅对应多模态模型支持。 |
+
+### 请求示例
+
+```json title="generateContent 请求体"
+{
+  "systemInstruction": {
+    "parts": [{ "text": "你是一个简洁的中文助手。" }]
+  },
+  "contents": [
+    {
+      "role": "user",
+      "parts": [{ "text": "用一句话解释什么是 API 网关。" }]
+    }
+  ],
+  "generationConfig": {
+    "temperature": 0.7,
+    "maxOutputTokens": 1024
+  }
+}
+```
+
+## 文本生成响应
+
+非流式请求返回 `GenerateContentResponse` 结构。原生 Gemini 渠道会尽量原样转发上游响应，因此实际响应可能还包含 `modelVersion`、`responseId` 等字段。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `candidates` | array | 候选回答数组。每个候选项包含 `content`、`finishReason`、`index`、`safetyRatings`，以及可选的 `groundingMetadata` 等。 |
+| `candidates[].content` | object | 回答内容，通常为 `{"role":"model","parts":[{"text":"..."}]}`；工具调用时 `parts` 中会出现 `functionCall`；图片或音频输出模型可能出现 `inlineData`。 |
+| `candidates[].finishReason` | string | 停止原因，常见值有 `STOP`、`MAX_TOKENS`、`SAFETY`、`RECITATION`、`BLOCKLIST`、`PROHIBITED_CONTENT` 等。 |
+| `promptFeedback` | object | 可选。输入被拦截时出现，包含 `blockReason` 与 `safetyRatings`。 |
+| `usageMetadata` | object | token 用量统计。 |
+
+`usageMetadata` 的常用字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `promptTokenCount` | 输入 token 数。 |
+| `candidatesTokenCount` | 候选输出 token 数。 |
+| `totalTokenCount` | 总 token 数。 |
+| `thoughtsTokenCount` | 可选，思考 token 数（支持思考的模型可能出现）。 |
+| `cachedContentTokenCount` | 可选，命中缓存的 token 数。 |
+| `toolUsePromptTokenCount` | 可选，工具使用相关的输入 token 数。 |
+| `promptTokensDetails` / `candidatesTokensDetails` | 可选，按模态（文本、图片、音频、视频等）拆分的 token 明细数组，元素为 `{"modality":"TEXT","tokenCount":12}`。 |
+
+### 非流式响应示例
+
+```json title="generateContent 响应体"
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          { "text": "API 网关是位于客户端与多个模型服务之间的统一接入层，负责鉴权、路由与计费。" }
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 26,
+    "candidatesTokenCount": 38,
+    "totalTokenCount": 64
+  }
+}
+```
+
+如果模型判断需要调用工具，`candidates[0].content.parts` 中会出现 `functionCall`，且 `finishReason` 通常仍为 `STOP`；客户端执行函数后，把 `functionResponse` 作为新的 `user` 内容重新发起请求即可继续对话。
+
+## 流式输出
+
+在路径中使用 `:streamGenerateContent` 并带上 `?alt=sse`，例如：
+
+```text
+POST https://25y.si/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse
+```
+
+网关会向上游请求 SSE 流，并向客户端返回 `Content-Type: text/event-stream`。响应由若干 `data:` 行组成，每一行都是一个完整的 JSON 分片，结构与上面的非流式响应相同（`candidates` 中逐片出现 `parts[].text`，最后一片带 `finishReason`，`usageMetadata` 可能在最后或各片中累计给出）。
+
+```text title="Gemini 原生 SSE 节选"
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":"API 网关是"}]},"index":0}]}
+
+data: {"candidates":[{"content":{"role":"model","parts":[{"text":"统一接入层。"}]},"finishReason":"STOP","index":0}],"usageMetadata":{"promptTokenCount":26,"candidatesTokenCount":12,"totalTokenCount":38}}
+```
+
+与 OpenAI 风格流的区别：
+
+- **没有事件名**：正常分片只有 `data:` 行，没有 `event:` 字段。客户端统一按 JSON 的 `candidates`、`usageMetadata` 等字段解析。
+- **不追加 `[DONE]`**：正常流以最后一片（通常带 `finishReason`）或连接结束为终止条件；不要等待 `data: [DONE]`。
+- **错误事件**：如果流已开始后发生错误，网关可能发送一条 `data: {"error":{...}}` 并结束流；客户端遇到含 `error` 字段的数据时应按错误处理，而不是当作普通分片。
+- **心跳/保活**：底层 SSE 解析会忽略注释行；请按标准 SSE 解析器处理，不要假设每个 `data:` 都是完整回答。
+- **工具调用**：`functionCall` 会随分片出现在 `parts` 中，收集完整参数后再执行；不同模型的分片粒度不同。
+
+更多流式通用问题见 [流式输出](/guide/streaming/)。
+
+## Gemini 向量端点
+
+原生向量端点只适用于 **Gemini 渠道的 Gemini embedding 模型**（模型名以 `gemini-embedding` 等开头，具体以模型列表为准）。对话模型不能调用 `:embedContent`；非 Gemini 渠道的模型也不能使用这两个原生路径。如果你要使用 OpenAI 风格的向量接口，请参考 [Embeddings](/api/text/embeddings/)。
+
+### `:embedContent`
+
+请求体：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `content` | object | 是 | 待向量化内容，`{"parts":[{"text":"..."}]}`。原生 Gemini 向量模型仅接受文本部件。 |
+| `taskType` | string | 否 | 任务类型，例如 `RETRIEVAL_QUERY`、`RETRIEVAL_DOCUMENT`、`SEMANTIC_SIMILARITY`、`CLASSIFICATION`、`CLUSTERING`。 |
+| `title` | string | 否 | 文档标题，常用于 `RETRIEVAL_DOCUMENT`。 |
+| `outputDimensionality` | integer | 否 | 期望输出维度；仅部分 Gemini embedding 模型支持，省略时使用模型默认维度。 |
+| `model` | string | 否 | 路径已给出模型名，网关转发时会用路径模型重写为 `models/{model}`，请求体可省略。 |
+
+响应为原生结构：`{"embedding":{"values":[0.01,-0.02,...]},"usageMetadata":{"promptTokenCount":5}}`，其中 `usageMetadata` 为可选字段。
+
+### `:batchEmbedContents`
+
+请求体为 `{"requests":[ ... ]}`，每个元素是一个 `:embedContent` 请求体（可含 `content`、`taskType`、`title`、`outputDimensionality`）。网关会把每个元素的 `model` 统一重写为路径中的 `models/{model}`，因此请求体内的 `model` 可以省略。响应为：
+
+```json
+{
+  "embeddings": [
+    { "values": [0.01, -0.02, 0.03] },
+    { "values": [-0.04, 0.05, 0.06] }
+  ],
+  "usageMetadata": { "promptTokenCount": 12 }
+}
+```
+
+批量请求的条数上限与单条文本长度限制由上游模型与渠道决定；超出时上游会返回错误。
+
+```bash title="terminal · Gemini 原生向量" frame="terminal"
+curl "https://25y.si/v1beta/models/${GEMINI_EMBED_MODEL}:embedContent" \
+  -H "x-goog-api-key: $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "content": { "parts": [{ "text": "二五云SI 文档" }] },
+    "taskType": "RETRIEVAL_DOCUMENT",
+    "outputDimensionality": 768
+  }'
+```
+
+其中 `GEMINI_EMBED_MODEL` 请替换为模型列表中实际可用的 Gemini 向量模型 ID（例如模型列表中标注可用的 `gemini-embedding` 系列）；不要用对话模型名调用该端点。
+
+## 模型列表：`GET /v1beta/models`
+
+使用与生成接口相同的鉴权方式，返回当前 API Key 所属分组可用的模型，采用 Gemini 列表格式：
+
+```bash
+curl https://25y.si/v1beta/models \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+```json
+{
+  "models": [
+    {
+      "name": "gemini-4-neon",
+      "baseModelId": null,
+      "version": null,
+      "displayName": "gemini-4-neon",
+      "description": null,
+      "inputTokenLimit": null,
+      "outputTokenLimit": null,
+      "supportedGenerationMethods": null,
+      "thinking": null,
+      "temperature": null,
+      "maxTemperature": null,
+      "topP": null,
+      "topK": null
+    }
+  ],
+  "nextPageToken": null
+}
+```
+
+- `models[].name` 是可用于路径中 `{model}` 的模型 ID（以实际返回为准）。
+- 列表只返回当前 Key 所属分组中已启用、满足计费可见性策略、且未被 Key 模型限制排除的模型；不在分组内的模型不会出现。
+- 模型出现在列表中，**不代表它一定支持原生 Gemini 格式**：列表反映的是分组可用模型，而具体端点是否可用由该模型所路由渠道决定。反过来，若模型不在列表中，则调用会因模型不可用或无可用渠道失败。
+- OpenAI 风格列表可使用 `GET /v1/models`（`Authorization: Bearer`）或 `GET /v1beta/openai/models`；前者还带有 `supported_endpoint_types` 字段，可辅助判断模型支持的协议入口。
+
+## OpenAI 兼容入口与原生入口的区别
+
+- 本网关**没有** `POST /v1beta/openai/chat/completions`；`/v1beta/openai/` 下仅注册了 `GET /v1beta/openai/models` 用于模型发现。
+- 如果你的工具只支持 OpenAI SDK 格式，请把 `base_url` 设为 `https://25y.si/v1`，调用 `POST /v1/chat/completions`，并直接把 `model` 设为 Gemini 模型名（如 `gemini-4-neon`）。网关会完成 OpenAI Chat 与 Gemini 协议之间的转换。
+- 通过 Chat Completions 调用 Gemini 模型时，Gemini 原生特有字段（如 `safetySettings`、`generationConfig.thinkingConfig`、`cachedContent`、内置工具声明）不一定能完整表达或保留；对原生字段有强依赖时，请直接使用 Gemini 原生端点。跨协议调用的限制见 [协议与端点选择](/guide/protocol-compatibility/)。
+
+## 完整示例
+
+### curl：非流式生成
+
+```bash title="terminal · generateContent" frame="terminal"
+curl https://25y.si/v1beta/models/gemini-4-neon:generateContent \
+  -H "x-goog-api-key: $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "systemInstruction": { "parts": [{ "text": "你是一个简洁的中文助手。" }] },
+    "contents": [
+      { "role": "user", "parts": [{ "text": "用一句话解释什么是 API 网关。" }] }
+    ],
+    "generationConfig": { "temperature": 0.7, "maxOutputTokens": 1024 }
+  }'
+```
+
+也可以把 `x-goog-api-key: $SI_API_KEY` 换成 `Authorization: Bearer $SI_API_KEY`，或在 URL 后追加 `?key=$SI_API_KEY`。
+
+### curl：流式生成
+
+```bash title="terminal · streamGenerateContent" frame="terminal"
+curl -N "https://25y.si/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse" \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contents": [
+      { "role": "user", "parts": [{ "text": "你好，请用三句话介绍你自己。" }] }
+    ],
+    "generationConfig": { "maxOutputTokens": 1024 }
+  }'
+```
+
+### curl：函数工具调用
+
+```bash title="terminal · Gemini 工具调用" frame="terminal"
+curl https://25y.si/v1beta/models/gemini-4-neon:generateContent \
+  -H "x-goog-api-key: $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tools": [
+      {
+        "functionDeclarations": [
+          {
+            "name": "get_weather",
+            "description": "查询指定城市当前天气",
+            "parameters": {
+              "type": "OBJECT",
+              "properties": {
+                "city": { "type": "STRING", "description": "城市名称" }
+              },
+              "required": ["city"]
+            }
+          }
+        ]
+      }
+    ],
+    "contents": [
+      { "role": "user", "parts": [{ "text": "上海现在天气怎么样？" }] }
+    ]
+  }'
+```
+
+不同上游对 `parameters` 的 schema 大小写与关键字支持可能不同（有的同时接受小写 JSON Schema），以实际模型返回为准。
+
+### Python：直接调用原生端点
+
+```python title="gemini_native.py"
+import os
+import requests
+
+api_key = os.environ["SI_API_KEY"]
+url = "https://25y.si/v1beta/models/gemini-4-neon:generateContent"
+
+resp = requests.post(
+    url,
+    headers={
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+    },
+    json={
+        "contents": [
+            {"role": "user", "parts": [{"text": "用一句话解释什么是 API 网关。"}]}
+        ],
+        "generationConfig": {"temperature": 0.7, "maxOutputTokens": 1024},
+    },
+    timeout=120,
+)
+resp.raise_for_status()
+data = resp.json()
+print(data["candidates"][0]["content"]["parts"][0]["text"])
+```
+
+如果使用 Google 官方 SDK，请确认所用版本支持自定义 API 根地址；通常根地址填写 `https://25y.si`（不要带 `/v1beta`，由 SDK 拼接版本路径）。具体参数名与行为以你所用 SDK 的文档为准。
+
+## 错误与注意事项
+
+网关在转发阶段返回的错误体为 OpenAI 风格的 `error` 对象（包括 Gemini 原生入口）；如渠道或上游配置了其他透传行为，以实际响应为准。
+
+```json
+{
+  "error": {
+    "message": "...",
+    "type": "invalid_request_error",
+    "param": "",
+    "code": "invalid_request"
+  }
+}
+```
+
+上游 Gemini 返回错误（如 400、429、503）时，网关会保留其 HTTP 状态码并转换为上述结构。常见状态码：
+
+| 状态码 | 常见原因 |
+| --- | --- |
+| `400` | 请求体不是合法 JSON、缺少 `contents`、`maxOutputTokens` 非法、上游拒绝参数，或渠道不支持当前动作。 |
+| `401` | 未提供密钥，或密钥无效、过期、被禁用、固定额度耗尽。 |
+| `403` | IP 不在 Key 的白名单内、无权访问当前分组、账号被封禁、账户余额或订阅额度不足，或 Key 的模型限制不允许该模型。 |
+| `404` | 路径或模型名格式错误、路径中 `:action` 拼写错误、调用了未实现的 `:countTokens`，或模型不在当前 Key 可用分组中（常见 `model_not_found`，也可能为 `503`）。 |
+| `429` | 触发请求频率、并发限制，或上游限流。 |
+| `500` / `502` / `503` | 没有可用渠道、渠道不支持该模型的 Gemini 协议、或上游暂时不可用。 |
+
+:::caution[注意事项]
+- **模型与分组限制**：原生 Gemini 入口只对配置了 Gemini 协议的模型/渠道可用。模型列表中不存在、当前分组未启用、或对应渠道只实现了 OpenAI 协议的模型，调用会失败。请以模型列表和实际渠道为准。
+- **协议特有字段**：`safetySettings`、`thinkingConfig`、内置工具、`responseSchema`、`fileData`、`mediaResolution` 等原生字段仅在原生 Gemini 渠道上保证按 Gemini 语义传递；经其他渠道转换时可能丢失、降级或被拒绝。
+- **流式取消**：客户端主动断开连接后，上游会停止生成；请根据业务需要处理已生成的 `usageMetadata` 与计费记录。
+- **密钥安全**：不要把 `key` 查询参数形式的地址分享给他人或写入前端代码；优先使用 `x-goog-api-key` 或 Bearer 请求头。
+:::
+
+## 相关链接
+
+- [协议与端点选择](/guide/protocol-compatibility/)：何时选择 Gemini 原生、Chat Completions、Responses 或 Claude Messages。
+- [Chat Completions](/api/text/chat-completions/)：OpenAI 兼容入口（`https://25y.si/v1`）。
+- [Embeddings](/api/text/embeddings/)：OpenAI 风格的 `POST /v1/embeddings`。
+- [流式输出](/guide/streaming/)：SSE 解析与断流处理。
+- [多模态输入](/guide/multimodal/)：图片、音频与文件输入的通用说明。
+- [鉴权与密钥](/start/authentication/)：请求头、IP 白名单与分组权限。
+- [模型与分组](/start/models-and-groups/)：查看模型可用分组。
+- [错误与限流](/start/errors-and-rate-limits/)：错误码与排查。

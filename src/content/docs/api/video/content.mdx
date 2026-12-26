@@ -1,0 +1,247 @@
+---
+title: 下载视频
+description: 使用 GET 或 HEAD /v1/videos/{task_id}/content 通过本站流式代理下载成片，了解鉴权、Content-Type、Range 断点续传、HEAD 探测、缓存与超时、错误码，以及与官链直链下载的区别。
+sidebar:
+  order: 3
+---
+
+`GET|HEAD https://25y.si/v1/videos/{task_id}/content`
+
+下载视频任务的成片。本接口是二五云SI 的**流式内容代理**：网关根据任务记录找到上游成片地址，向上游取流并原样转发给客户端，不会把视频完整读入内存或重新落盘保存。适用于所有支持 `openai-video` 协议的插件视频模型，也是官链缺失或失效时的通用兜底。
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `GET /v1/videos/{task_id}/content`、`HEAD /v1/videos/{task_id}/content` |
+| 接入地址 | `https://25y.si/v1/videos/{task_id}/content` |
+| 请求体 | 无 |
+| 鉴权 | `Authorization: Bearer $SI_API_KEY` |
+| 成功响应 | HTTP 200 或 206（Range），视频二进制流；`HEAD` 只返回响应头 |
+| 失败响应 | HTTP 4xx/5xx 与 JSON 错误体，不会返回视频字节 |
+
+## 路径参数与鉴权
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `task_id` | string | 是 | `POST /v1/videos` 返回的本站任务 ID（`task_xxx`），不是上游任务 ID。 |
+
+请求必须携带本站 API Key：
+
+```text
+Authorization: Bearer $SI_API_KEY
+```
+
+- 只能下载属于当前 API Key 所属账号的任务；查询或下载他人任务不会成功，也不会泄露任务或成片。
+- 任务必须已经 `completed`；`queued` 或 `in_progress` 时返回错误，应继续轮询。
+- 官链模型的官方签名直链下载**不需要**也不应携带本站 Key；本接口则必须携带。二者的区别见下文与[官链视频说明](/guide/official-video-link/)。
+
+## 请求头与行为
+
+本接口支持 `GET` 与 `HEAD`，并会把以下客户端请求头转发给上游（是否生效取决于上游存储）：
+
+| 请求头 | 用途 |
+| --- | --- |
+| `Range` | 请求指定字节范围，例如 `bytes=0-1048575`，用于断点续传或只读取文件头进行校验。上游支持时返回 `206 Partial Content` 与 `Content-Range`；不支持时上游可能忽略并返回完整 `200`。 |
+| `If-Range` | 配合 Range 的条件请求。 |
+| `If-None-Match`、`If-Modified-Since` | 条件请求。上游可能返回 `304 Not Modified`。 |
+
+`HEAD` 请求只返回与 `GET` 相同的状态行与响应头，不返回响应体，可用于下载前探测文件是否存在、大小、类型以及是否支持 Range。
+
+### 响应头
+
+成功时，网关会转发上游的以下响应头：
+
+- `Content-Type`：视频 MIME 类型，通常为 `video/mp4`，但具体格式由上游成片决定（也可能是其他视频格式）；不要假设一定是 MP4。
+- `Content-Length`：完整文件或当前分段的长度（上游提供时）。
+- `Content-Range`、`Accept-Ranges`：分段响应与范围支持信息。
+- `ETag`、`Last-Modified`：缓存校验器。
+- `Content-Disposition`：上游提供时透传。
+
+网关还会附加安全与缓存相关响应头：
+
+```text
+Cache-Control: private, no-store
+Content-Security-Policy: sandbox; default-src 'none'
+Referrer-Policy: no-referrer
+X-Content-Type-Options: nosniff
+```
+
+因此响应不应被共享缓存或 CDN 长时间缓存；需要长期可访问的成片，请在你自己的存储/CDN 中保存文件。
+
+### 流式与“不落盘”
+
+- 网关以流的方式把上游字节转发给客户端，不在本站重新保存一份完整视频文件；上游成片的具体缓存与保留策略由上游/平台决定。
+- 响应体的完整性依赖网络连接；下载过程中断时请使用 `Range` 续传（若上游支持），而不是把已下载的部分当作完整文件。
+- 对上游响应的首个字节等待时间设置了限制（约 60 秒），超时会返回网关超时错误；大文件下载本身的持续时间不受该短超时限制，但网关会受客户端连接断开、服务端超时与上游连接中断影响。
+- 若上游以 Base64 或 data URL 返回成片，网关会解码后以二进制流输出；`HEAD` 只返回对应响应头。
+
+### 与官方直链的区别
+
+| 对比项 | `GET /v1/videos/{task_id}/content`（本接口） | 官方直链 `url`/`video_url` |
+| --- | --- | --- |
+| 谁提供与托管 | 二五云SI 网关向上游取流后转发 | 上游官方签名地址，由上游存储直接提供 |
+| 适用模型 | 所有支持 `/v1/videos` 的插件视频模型（任务完成且产物未过期） | 仅 llm2 `-gl` 官链模型且上游返回时 |
+| 鉴权 | 本站 Bearer API Key | 上游签名，不需要本站 Key |
+| 是否经过本站 | 是，消耗本站带宽与代理资源 | 否，客户端直连上游域名 |
+| 字段是否必然存在 | 接口固定存在（任务完成后） | 可选扩展字段，不保证返回 |
+| 失效后的处理 | 上游产物过期/清理后返回 `410`/`404`，需重新生成 | 过期后改用本接口兜底；两者都失效则需重新生成 |
+
+官链模型（当前已确认在售的如 `happywan-480p-gl`，以及 llm2 上其它带 `-gl` 后缀的视频模型）优先使用直链下载，失败或缺失时用本接口兜底；非官链模型请直接使用本接口。详见[官链视频说明](/guide/official-video-link/)。
+
+## 示例
+
+### curl：下载与探测
+
+```bash title="curl · 下载成片（推荐加 --fail）"
+export SI_API_KEY="<你的二五云SI API Key>"
+TASK_ID="task_xxx"   # 替换为已完成任务的实际 ID
+
+curl -L --fail --retry 2 -o output.mp4 \\
+  "https://25y.si/v1/videos/${TASK_ID}/content" \\
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+- `-L` 跟随重定向（若上游或网关返回 3xx）；`--fail` 让 curl 在 HTTP 4xx/5xx 时以非零状态退出，避免把 JSON 错误体写入 `output.mp4`。
+- `-o` 将二进制响应写入文件，不要直接输出到终端。
+- curl 默认不会把 `Authorization` 头转发给跨域重定向目标；不要使用会把本站 Key 转发给第三方的自定义下载逻辑。
+- 如需只请求前 1MB 验证文件头：`curl -sS -r 0-1048575 -H "Authorization: Bearer $SI_API_KEY" -o head.bin "https://25y.si/v1/videos/${TASK_ID}/content"`。
+
+```bash title="curl · 用 HEAD 探测"
+curl -sS -I \\
+  -H "Authorization: Bearer $SI_API_KEY" \\
+  "https://25y.si/v1/videos/${TASK_ID}/content"
+```
+
+关注返回的 HTTP 状态（`200 OK` 或 `206 Partial Content`）、`Content-Type`、`Content-Length`、`Accept-Ranges` 与 `ETag`。若返回 `application/json` 或 4xx/5xx，说明不是可下载的视频。
+
+### Python：流式下载、校验文件头并原子落盘
+
+```python title="Python · 流式写入、校验文件头"
+import os
+
+import requests
+
+BASE = "https://25y.si/v1"
+API_KEY = os.environ["SI_API_KEY"]
+TASK_ID = os.environ.get("TASK_ID", "task_xxx")
+OUTPUT = "output.mp4"
+TMP = OUTPUT + ".part"
+
+headers = {"Authorization": f"Bearer {API_KEY}"}
+
+with requests.get(
+    f"{BASE}/videos/{TASK_ID}/content",
+    headers=headers,
+    stream=True,
+    timeout=(10, 120),   # 连接超时 10s，单次读取超时 120s
+) as resp:
+    if resp.status_code != 200:
+        # 错误响应是 JSON；不要写入 .mp4
+        print("下载失败:", resp.status_code, resp.text[:500])
+        raise SystemExit(1)
+
+    content_type = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+    if content_type in ("application/json", "text/html", "text/plain"):
+        print("返回的不是视频内容，Content-Type =", content_type)
+        raise SystemExit(1)
+
+    total = 0
+    first = b""
+    with open(TMP, "wb") as f:
+        for chunk in resp.iter_content(chunk_size=1 << 16):
+            if not chunk:
+                continue
+            if not first:
+                first = chunk[:32]
+            f.write(chunk)
+            total += len(chunk)
+
+    # 常见视频容器校验：MP4/ISO BMFF 在偏移 4 处包含 b"ftyp"；WebM 以 1A 45 DF A3 开头。
+    is_mp4 = len(first) >= 8 and first[4:8] == b"ftyp"
+    is_webm = first.startswith(b"\x1a\x45\xdf\xa3")
+    if total == 0 or not (is_mp4 or is_webm):
+        os.remove(TMP)
+        print("文件头校验失败，可能不是有效视频。前 16 字节:", first[:16].hex())
+        raise SystemExit(1)
+
+    os.replace(TMP, OUTPUT)
+    print(f"已保存 {OUTPUT}: {total} bytes, Content-Type={content_type or 'unknown'}")
+```
+
+> 校验文件头是为了防止把错误 JSON、HTML 页面或上游错误信息当成视频保存。实际视频格式可能因模型/上游而异（例如 MP4、WebM 等）；如模型输出其他容器格式，请按对应格式的魔数校验，不要只检查扩展名或 `Content-Type`。
+
+### Range 断点续传示例
+
+```python title="Python · 从已有文件末尾续传（上游支持 Range 时）"
+import os
+import requests
+
+url = "https://25y.si/v1/videos/TASK_ID/content"
+headers = {"Authorization": f"Bearer {os.environ['SI_API_KEY']}"}
+existing = "output.mp4.part"
+
+offset = os.path.getsize(existing) if os.path.exists(existing) else 0
+if offset:
+    headers["Range"] = f"bytes={offset}-"
+
+with requests.get(url, headers=headers, stream=True, timeout=(10, 120)) as resp:
+    if resp.status_code == 206:
+        mode = "ab"
+    elif resp.status_code == 200:
+        # 上游忽略了 Range，返回完整文件；需要从头写
+        mode = "wb"
+        offset = 0
+    else:
+        resp.raise_for_status()
+        raise RuntimeError(resp.text[:500])
+    with open(existing, mode) as f:
+        for chunk in resp.iter_content(chunk_size=1 << 16):
+            if chunk:
+                f.write(chunk)
+print("续传完成；请在后续步骤中校验文件头与大小后再重命名")
+```
+
+`Range` 是否生效取决于上游存储是否支持；判断依据是返回的 `206`/`Content-Range`，不要假设一定支持。
+
+## 错误码与排查
+
+错误响应为 JSON（`Content-Type: application/json`），一般为：
+
+```json title="错误响应示意"
+{
+  "error": {
+    "message": "Task is not completed yet, current status: IN_PROGRESS",
+    "type": "invalid_request_error"
+  }
+}
+```
+
+> 本接口的错误体通常包含 `message` 与 `type`，部分错误还会包含 `code`（例如 `artifact_gone`）。请以 HTTP 状态码和 `message` 为准。
+
+| HTTP 状态 / 错误码 | 常见原因 | 处理建议 |
+| --- | --- | --- |
+| `400`，`message` 含 `Task is not completed yet` | 任务仍在 `queued` / `in_progress`，或已失败。 | 继续轮询到 `completed`；若为 `failed` 则停止。 |
+| `404`（`Task not found`）或 `410`（`artifact_gone`） | 任务不存在、不属于当前账号，或上游成片已被清理/过期。 | 核对任务 ID 与账号；若任务已成功但 `artifact_gone`，需要重新生成。 |
+| `401` / `403` | 未带或带错 API Key；无权访问该任务。 | 检查 `Authorization` 与 Key 所属账号/分组。 |
+| `502`，`artifact_upstream_error` / `artifact_upstream_auth_failed` | 上游取流失败，或上游拒绝网关访问其存储。 | 稍后重试；若持续失败，记录任务 ID 与时间后联系支持。 |
+| `502`，`artifact_request_rejected` | 上游成片地址不合法、被安全策略拒绝或重定向超出允许范围。 | 不要尝试绕过；联系支持排查。 |
+| `504`，`artifact_upstream_timeout` | 网关等待上游响应头超过约 60 秒。 | 稍后重试，或先检查任务状态；若持续超时请联系支持。 |
+| `503`，`artifact_upstream_busy` | 上游取流被限流。 | 读取 `Retry-After`，降低并发后退避重试。 |
+| `503`，`artifact_plugin_unavailable` / `500`，`artifact_internal_error` | 任务对应的插件或渠道暂不可用、网关内部错误。 | 稍后重试；持续失败时携带任务 ID 与时间联系支持。 |
+| 返回 `application/json` 却被保存为 `.mp4` | 下载前未检查 HTTP 状态/`Content-Type`。 | 使用 `--fail` 或在 Python 中先检查状态与 `Content-Type`，并校验文件头。 |
+| 下载中断或文件过小 | 网络中断、客户端超时或上游断开。 | 使用 Range 续传（若支持）；校验文件大小与文件头后再转存。 |
+
+排错建议：
+
+- 下载前先用 `HEAD` 或 `GET /v1/videos/{task_id}` 确认任务为 `completed`。
+- 不记录、不公开完整官链或签名参数，也不要记录上游内部地址；错误响应已隐藏内部路径。需要支持时请提供**本站任务 ID**、Request ID（若响应头提供）、发生时间与 HTTP 状态，而不是上游内部 URL。
+- 大文件下载请使用流式写入（如 Python 的 `stream=True` + `iter_content`），不要把整个视频读入内存。
+
+## 相关链接
+
+- [查询视频](/api/video/status/)：确认任务状态、读取官链 `url`/`video_url`。
+- [创建视频](/api/video/create/)：创建任务与请求字段。
+- [官链视频说明](/guide/official-video-link/)：官方直链与 `/content` 代理的区别、直接下载与兜底。
+- [视频生成异步任务](/guide/video-tasks/)：完整流程、轮询退避、计费与幂等。
+- [官链视频完整示例](/cookbook/video-official-link/)：提交、轮询、官链下载与 `/content` 兜底的完整脚本。
+- [异步任务与产物](/api/tasks/tasks/)：通用任务接口与产物列表。
+- [错误响应与限流](/start/errors-and-rate-limits/)：通用错误处理。

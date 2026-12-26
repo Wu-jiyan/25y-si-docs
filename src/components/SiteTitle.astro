@@ -1,0 +1,42 @@
+---
+import config from 'virtual:starlight/user-config';
+import { logos } from 'virtual:starlight/user-images';
+
+const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
+const words = siteTitle.trim().split(/\s+/);
+const hasTail = words.length > 1;
+const brand = hasTail ? words.slice(0, -1).join(' ') : siteTitle;
+const tail = hasTail ? words.at(-1) : '';
+---
+
+<a href={siteTitleHref} class="si-site-title" aria-label={siteTitle}>
+  {
+    config.logo && logos.dark && (
+      <>
+        <img
+          class:list={[
+            'si-site-title__mark',
+            { 'light:sl-hidden print:hidden': !('src' in config.logo) },
+          ]}
+          alt=""
+          src={logos.dark.src}
+          width={logos.dark.width}
+          height={logos.dark.height}
+        />
+        {!('src' in config.logo) && (
+          <img
+            class="si-site-title__mark dark:sl-hidden print:block"
+            alt=""
+            src={logos.light?.src}
+            width={logos.light?.width}
+            height={logos.light?.height}
+          />
+        )}
+      </>
+    )
+  }
+  <span class="si-site-title__text" aria-hidden="true">
+    <span class="si-site-title__brand">{brand}</span>
+    {tail && <span class="si-site-title__tail">{tail}</span>}
+  </span>
+</a>

@@ -1,0 +1,219 @@
+---
+title: 图像编辑
+description: 使用 OpenAI 兼容的 POST /v1/images/edits 以 multipart 或 JSON 上传原图、提示词与可选蒙版进行图像编辑，了解 image、mask、prompt、model、n、size、quality 等字段、响应、计费与示例。
+sidebar:
+  order: 2
+---
+
+`POST /v1/images/edits`
+
+在输入图片的基础上按提示词编辑、重绘或生成变体。本接口兼容 OpenAI Images API 的编辑端点：**multipart/form-data** 是通用写法，可通过 `image` 字段上传原图，并可选上传 `mask` 蒙版；部分图像模型/插件也接受 `application/json` 形式。是否支持编辑、多图输入、蒙版或特定高级字段，取决于所选模型与上游渠道。
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `POST /v1/images/edits` |
+| 接入地址 | `https://25y.si/v1/images/edits` |
+| 请求类型 | `multipart/form-data`（推荐）；部分模型也接受 `application/json` |
+| 鉴权 | `Authorization: Bearer $SI_API_KEY`，见[鉴权](/start/authentication/) |
+| 成功响应 | HTTP 200，OpenAI 兼容图像响应 JSON（`data[].url` 或 `data[].b64_json`） |
+| 错误响应 | HTTP 4xx/5xx 与 JSON 错误体 |
+
+生成全新图片（不提供原图）请使用[图像生成](/api/image/generations/)。
+
+## 鉴权
+
+每个请求都需要携带 Bearer API Key，multipart 与 JSON 请求均相同：
+
+```text
+Authorization: Bearer $SI_API_KEY
+```
+
+API Key 的获取与分组权限见[鉴权](/start/authentication/)与[模型与分组](/start/models-and-groups/)。
+
+## 模型支持
+
+`model` 必须是当前 API Key 所属分组已开放、且上游支持 `/v1/images/edits` 的模型。并非所有图像生成模型都支持编辑端点，支持编辑的模型在能力上也有差异：
+
+| 能力 | 差异说明 |
+| --- | --- |
+| 单图 / 多图输入 | 部分模型只接受一张输入图；部分支持多张参考图（如 Gemini 图像模型系列），或有数量上限。多图时字段名与数量上限以模型说明为准。 |
+| 蒙版 `mask` | 仅部分模型支持局部重绘蒙版；有的模型明确不支持蒙版，或对蒙版格式、尺寸与原图匹配有要求。 |
+| 张数 `n` | 部分模型一次只能生成 1 张，`n` 传大于 1 可能被忽略或报错；批量请并发多次请求。 |
+| `size`、`quality` | 允许取值不同；按分辨率计费的模型会根据 `quality`/`size` 落档计价。 |
+| JSON 形式 | 典型 OpenAI 兼容上游要求 multipart；部分模型插件同时支持 JSON 输入（用 URL、Data URL 或模型定义的字段传图）。不确定时请使用 multipart。 |
+
+可用的模型、分组与端点类型以[模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)与模型页为准。
+
+:::caution[示例模型名仅作协议演示]
+下文示例中的模型名与参数仅用于展示调用方式，并不代表任意分组都可用。请替换为你当前分组实际开放、且确认支持图像编辑的模型；字段限制以模型页为准。
+:::
+
+## 请求体（multipart/form-data）
+
+推荐使用 `multipart/form-data`。文本参数作为普通表单字段，图片文件作为文件字段；网关会把文本字段与识别到的图片文件转发给上游。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `image` | file | 是 | 要编辑的原图（单图）。OpenAI 兼容场景通常还支持用一次请求提交多张图，字段可写成 `image[]` 或多个 `image[0]`、`image[1]` 形式；是否接受多图取决于模型与上游。 |
+| `prompt` | string | 是 | 编辑指令，例如“把背景换成浅灰色”“保留主体，重绘为水彩风格”。 |
+| `model` | string | 是 | 当前分组可用的图像编辑模型。 |
+| `mask` | file | 否 | 可选蒙版图片，用于限定需要重绘的区域。仅支持蒙版的模型与上游可用；常见的透明区域蒙版需与 `image` 的尺寸匹配，具体要求以模型/上游为准。未支持时可能被忽略或返回错误。 |
+| `n` | integer | 否 | 生成张数。网关校验范围为 1–128，默认 1；多数图像模型一次仅生成 1 张或只接受特定值，以模型为准。 |
+| `size` | string | 否 | 输出尺寸，如 `1024x1024`，必须使用字符 `x` 分隔（不能是 `×`）；允许取值由模型决定。 |
+| `quality` | string | 否 | 质量或分辨率档位。取值因模型而异，例如 `auto`、`low`、`medium`、`high`、`standard`、`hd`，或部分 Gemini 图像模型的 `1K`、`2K`、`4K` 分辨率档位。 |
+| `response_format` | string | 否 | `url` 或 `b64_json`，由模型/上游支持情况决定；不传时使用默认行为。 |
+| `stream` | boolean | 否 | 以字符串 `true` / `false` 提交。仅部分模型支持流式图像返回；不支持时可能被忽略或报错。 |
+| `watermark` | boolean | 否 | 是否添加水印，仅部分模型支持；普通模型请勿依赖。 |
+| `background`、`output_format`、`input_fidelity`、`markup` 等 | 视模型而定 | 否 | 模型特有的图像扩展参数，只有在对应上游支持时才有意义。 |
+
+:::note[关于 `parameters` 表单字段]
+少数图像模型/渠道可能接受一个名为 `parameters` 的表单字段，其值为 JSON 字符串（例如包含模型特有的数量或增强选项）。这是个别模型的扩展约定，不属于通用 OpenAI Images 字段，普通模型请勿依赖；本页不展开其取值，具体以模型页或上游说明为准。
+:::
+
+### JSON 形式
+
+网关也接受 `Content-Type: application/json` 的编辑请求，适用于支持 JSON 的模型插件或渠道。此时没有文件上传，原图与蒙版以模型约定的字段提供（例如 `image`、`images`、`mask` 等，可能为 URL、Data URL 或 Base64）。字段形态不统一，且典型 OpenAI 上游的编辑端点要求 multipart，因此除非模型页明确给出 JSON 写法，否则建议始终使用 multipart。
+
+## 响应
+
+成功时返回 HTTP 200，结构与图像生成接口一致：
+
+```json title="响应示例 · url 形式"
+{
+  "created": 1760000000,
+  "data": [
+    {
+      "url": "https://cdn.example.com/edited/image-1.png",
+      "revised_prompt": "Keep the subject; replace the background with light gray."
+    }
+  ]
+}
+```
+
+```json title="响应示例 · b64_json 形式"
+{
+  "created": 1760000000,
+  "data": [
+    {
+      "b64_json": "<Base64 编码的图片数据，此处省略>"
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `created` | integer | 响应创建时间（Unix 秒）。 |
+| `data` | object[] | 编辑结果数组，每个元素对应一张实际返回的图片。 |
+| `data[].url` | string | 上游以 URL 形式返回时存在；链接可能有时效，请尽快转存。 |
+| `data[].b64_json` | string | 上游以 Base64 形式返回时存在；解码后即为图片字节。 |
+| `data[].revised_prompt` | string | 可选。部分模型会返回改写后的提示词；其他模型可能不返回。 |
+| `usage` 等扩展 | object | 可选。部分上游可能附加用量或元数据字段。 |
+
+与生成接口一样，`url` 与 `b64_json` 通常只会出现一种，具体取决于 `response_format` 与模型；`data[]` 实际返回数量可能少于请求的 `n`。请按实际响应逐项处理，不要假设字段必然存在。
+
+## 计费
+
+图像编辑的计费比单纯的文生图更依赖模型规则，常见的计价方式包括：
+
+- **按输出张数固定计价**：每张编辑结果按模型单价计费，`n` 或多次重试会增加张数。
+- **按质量/分辨率档位动态计价**：部分模型（如 Gemini Nano Banana 系列）按 1K、2K、4K 等输出档位区分单价；平台会依据 `quality` 或 `size` 折算计费档位。
+- **按输入、输出 token 或混合维度计价**：图像编辑可能同时计入输入图片、提示词与输出图片的 token/费用，尤其对支持高保真、参考图或 mask 的模型，输入图片数量与分辨率可能影响费用。具体是否计入、如何折算，由模型计费规则决定。
+
+实际扣费以服务端账单为准。各模型当前的计费模式、单价、可用档位与分组倍率请查看[模型定价数据](/api/models/pricing/)与模型页；本页不写死任何价格，也不建议用其他模型的单价推算编辑费用。`image_count` 若出现在账单或日志中，表示实际计费的图片数量，不是请求字段。
+
+## 示例
+
+### curl（multipart）
+
+```bash title="curl · 上传原图并按提示词编辑（模型名仅作示例）"
+export SI_API_KEY="<你的二五云SI API Key>"
+
+curl https://25y.si/v1/images/edits \\
+  -H "Authorization: Bearer $SI_API_KEY" \\
+  -F "model=gpt-image-2.5" \\
+  -F "prompt=保留咖啡杯主体，把背景换成浅灰色渐变，柔和棚拍光" \\
+  -F "image=@cup.png" \\
+  -F "size=1024x1024" \\
+  -F "n=1"
+```
+
+需要蒙版时，追加 `-F "mask=@mask.png"`；需要多张输入图时，可按模型支持写成 `-F "image[]=@a.png" -F "image[]=@b.png"`。两者是否生效取决于模型与上游。
+
+### Python
+
+```python title="Python · multipart 图像编辑并保存结果"
+import base64
+import os
+
+import requests
+
+BASE = "https://25y.si/v1"
+API_KEY = os.environ["SI_API_KEY"]
+MODEL = "gpt-image-2.5"   # 替换为当前分组实际可用且支持编辑的模型
+
+with open("cup.png", "rb") as image_file:
+    files = {
+        "image": ("cup.png", image_file, "image/png"),
+    }
+    data = {
+        "model": MODEL,
+        "prompt": "保留咖啡杯主体，把背景换成浅灰色渐变，柔和棚拍光",
+        "size": "1024x1024",
+        "n": "1",
+    }
+    # 若模型支持蒙版，可再追加：
+    # files["mask"] = ("mask.png", open("mask.png", "rb"), "image/png")
+    resp = requests.post(
+        f"{BASE}/images/edits",
+        headers={"Authorization": f"Bearer {API_KEY}"},
+        files=files,
+        data=data,
+        timeout=180,
+    )
+
+resp.raise_for_status()
+payload = resp.json()
+for index, item in enumerate(payload.get("data", [])):
+    if item.get("b64_json"):
+        raw = base64.b64decode(item["b64_json"])
+        open(f"edited-{index}.png", "wb").write(raw)
+        print(f"edited-{index}.png: {len(raw)} bytes")
+    elif item.get("url"):
+        image = requests.get(item["url"], timeout=60)
+        image.raise_for_status()
+        open(f"edited-{index}.png", "wb").write(image.content)
+        print(f"edited-{index}.png: {len(image.content)} bytes")
+    else:
+        print(f"第 {index} 项没有图片数据:", item)
+```
+
+> 使用 requests 提交 multipart 时，不要手动设置 `Content-Type`，由库自动生成 boundary。使用 OpenAI SDK 时可将 `base_url` 设为 `https://25y.si/v1`，并确认当前 SDK 的 `images.edit` 支持你要传的字段（例如 `quality`、`mask`、多图等）。
+
+## 错误与注意事项
+
+| HTTP 状态 / 现象 | 常见原因 | 处理建议 |
+| --- | --- | --- |
+| `400`，`image is required` 或缺少文件 | 未使用 multipart，或文件字段名不是 `image`/`image[]`；客户端未正确上传文件。 | 使用 `-F image=@file.png` 或 `files={"image": ...}`；JSON 形式需模型明确支持。 |
+| `400`，参数错误 | 缺少 `prompt`、`model`；`n` 超出范围；`size` 不应使用 `×`；模型不支持所传 `mask`、`quality`、多图等。 | 先使用模型明确支持的最小字段集，再逐项添加；以错误 `message` 为准修正。 |
+| `400` 或 `415`，请求类型错误 | 典型 OpenAI 兼容上游的编辑端点只接受 `multipart/form-data`，却发送了 JSON。 | 改用 multipart。 |
+| `413` | 上传原图或蒙版过大。 | 压缩图片、降低分辨率后重试；具体大小上限由网关与模型/上游决定。 |
+| `401` / `403` / `404` | Key 无效、分组未开放该模型，或渠道不支持编辑端点。 | 检查鉴权、Key 分组与模型列表；确认模型说明中支持编辑。 |
+| `429` | 触发速率/并发限制或上游繁忙。 | 读取 `Retry-After`，指数退避并降低并发。 |
+| `5xx` / 超时 | 网关或上游临时错误，或图像处理耗时超过客户端超时。 | 适当延长读取超时；重试可能产生额外费用，避免无上限重试。 |
+| 蒙版无效或被忽略 | 模型不支持蒙版，或蒙版尺寸/格式/透明度不符合上游要求。 | 查看模型页的蒙版要求；不支持时改用提示词局部编辑或其他模型。 |
+| 编辑效果与预期差异大 | 输入图分辨率、参考图数量、提示词或模型能力限制。 | 精简编辑指令、提高原图质量、改用支持更强编辑能力的模型。 |
+
+补充建议：
+
+- 输入图片与蒙版可能包含敏感内容，请勿粘贴真实文件或生成链接到公开文档、Issue 或日志。
+- 编辑模型可能改写提示词并返回 `revised_prompt`；对需要严格按指令执行的场景，请检查返回结果并验证。
+- 对同一原图反复重试、请求多张或提高质量档位都会增加费用；批量处理前先确认模型计费方式。
+
+## 相关链接
+
+- [图像生成](/api/image/generations/)：`POST /v1/images/generations`，仅根据提示词生成图片。
+- [模型列表](/api/models/list-models/)与[模型定价数据](/api/models/pricing/)：确认可用的编辑模型、分组与计费。
+- [模型与分组](/start/models-and-groups/)：分组权限与模型上架范围。
+- [多模态输入指南](/guide/multimodal/)：图片 URL、Data URL 与体积限制。
+- [错误响应与限流](/start/errors-and-rate-limits/)：通用错误码与重试策略。

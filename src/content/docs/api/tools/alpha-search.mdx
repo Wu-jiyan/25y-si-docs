@@ -1,0 +1,175 @@
+---
+title: Alpha 搜索
+description: 通过 POST /v1/alpha/search 透传 Codex 独立搜索协议，面向已开通该能力的特定客户端与渠道。
+sidebar:
+  order: 3
+---
+
+`POST /v1/alpha/search`
+
+Alpha 搜索是二五云SI 网关对 Codex 独立 Web 搜索协议（Alpha Search）的透传入口。它面向特定客户端与已开通该上游端点的渠道，不属于通用 Chat Completions 或 Responses 文本生成接口：请求与响应均按上游协议转发，网关不做 Chat 模型格式转换。
+
+| 项目 | 值 |
+| --- | --- |
+| 方法与路径 | `POST /v1/alpha/search` |
+| 接入地址 | `https://25y.si/v1/alpha/search` |
+| 请求类型 | `application/json` |
+| 鉴权 | `Authorization: Bearer $SI_API_KEY`，见[鉴权](/start/authentication/) |
+| 响应 | 成功时上游原样返回；非 2xx 时为 OpenAI 兼容错误 JSON |
+| 计费 | 上游成功响应后，登记一次内置 `web_search_preview` 工具调用 |
+
+:::danger[渠道可用性]
+Alpha 搜索是较冷门的专用能力，需要所选渠道的上游真正开通 Alpha Search 端点（例如支持该协议的 Codex 类渠道或由管理员配置的自定义渠道）。普通 OpenAI 兼容文本渠道通常不支持；未开通时可能返回渠道不支持、无可用渠道、404/405 或上游错误，且不会自动回退到 DeepSeek 联网搜索或普通 Chat 模型。请先确认渠道说明并实际测试，再在客户端启用。
+:::
+
+## 鉴权
+
+使用二五云SI 控制台签发的 API Key，并在请求头中携带：
+
+- `Authorization: Bearer $SI_API_KEY`：必填，用于网关鉴权。
+- `Content-Type: application/json`：必填，声明请求体为 JSON。
+
+API Key 的获取与管理见[鉴权](/start/authentication/)。
+
+## 请求体
+
+网关对请求体只做最小处理：要求请求体是合法的 JSON 对象，且顶层 `model` 为非空字符串。如果所选渠道配置了模型映射，网关只会把 `model` 改写为映射后的上游模型名，其余字段和字节保持不变；未配置映射时，整个请求体原样转发。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `model` | string | 是 | 上游 Alpha 搜索协议对应的模型名，例如 `gpt-5.1` 系列；不能为空。实际可接受的名称取决于渠道配置与上游，并不是通用模型列表中任意模型都可使用。 |
+| `id` | string | 否 | 上层请求标识；原样转发，网关不解释其含义。 |
+| `stream` | boolean | 否 | 原样转发。网关对该端点不做 SSE 流式解析，响应按上游原文返回。 |
+| `input`、`commands`、`settings` 等 | object 等 | 否 | 由 Codex 独立搜索协议的具体版本定义，网关不校验也不解释；不同上游与客户端版本可能不同。 |
+
+:::note[为什么只列这些字段]
+Alpha 搜索没有一份由通用大模型平台维护的公开稳定 schema。`input`、`commands.search_query`、`settings.locale` 等结构来自 Codex 客户端的独立搜索协议，可能随客户端和上游版本变化。本页只确认网关实际校验与改写的顶层字段，不对其余字段的语义或跨版本兼容性作保证。请优先由兼容客户端或渠道提供的调用方式发起请求，不要手工拼装不确定的字段。
+:::
+
+请求体示例（字段由上游协议定义，仅供说明）：
+
+```json title="请求体示例"
+{
+  "id": "req_1",
+  "model": "gpt-5.1",
+  "input": [
+    { "role": "user", "content": "weather in Hangzhou today" }
+  ],
+  "commands": {
+    "search_query": [
+      { "q": "weather", "recency": 1 }
+    ]
+  },
+  "settings": { "locale": "en" }
+}
+```
+
+## 响应
+
+- **成功（2xx）**：网关复制上游状态码、`Content-Type` 与响应体并原样返回，不解析、不转换为 Chat Completions 格式。响应可能是 JSON 或上游定义的其它格式，具体结构随上游与客户端协议版本变化，本页不列固定响应字段。
+- **失败（非 2xx）**：网关按统一错误流程返回 OpenAI 兼容的错误 JSON，并尽量保留上游状态码或按平台状态码映射处理；`error.message` 通常可用于区分鉴权失败、模型不可用、渠道不支持与限流等原因。
+- 上游 Alpha 搜索响应不提供可用于 token 计费的 usage；网关的计费不依赖响应中的用量字段。
+
+:::note[如何确认响应格式]
+若你在对接兼容客户端，请以客户端实际发送的请求和期望的响应为准。若你是手工调试，建议先用 `curl -i` 或保存原始响应体，检查状态码、`Content-Type` 与返回结构，不要按 Chat Completions 的 `choices` 字段解析。
+:::
+
+## 计费
+
+- 本接口的计费方式与普通 Chat 模型不同：上游返回成功（2xx）后，网关登记一次内置 `web_search_preview` 工具调用，按该工具调用的价格并结合分组倍率等平台规则结算，不按文本 token 计量。
+- 上游返回非 2xx 时不产生工具调用计费。
+- `web_search_preview` 的单价与分组倍率可能随模型、分组和站点配置调整，具体以[定价页](/api/models/pricing/)及实际账单为准，本页不列固定价格。
+- 不要按 `gpt-5.1` 等模型的 Chat token 价格预估本接口费用；模型名主要用于渠道选择、模型映射以及确定工具计费适用的模型。
+
+## 示例
+
+:::caution[示例模型与字段]
+以下示例中的 `gpt-5.1` 与 `commands.search_query` 等结构仅说明该专用协议的一种请求形态，不保证所有渠道都接受或行为一致。`model` 的可用性和其余字段请以渠道与上游为准。
+:::
+
+### curl
+
+```bash title="curl · Alpha 搜索（透传示例）"
+export SI_API_KEY="<你的二五云SI API Key>"
+
+curl https://25y.si/v1/alpha/search \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "req_1",
+    "model": "gpt-5.1",
+    "input": [
+      { "role": "user", "content": "weather in Hangzhou today" }
+    ],
+    "commands": {
+      "search_query": [
+        { "q": "weather", "recency": 1 }
+      ]
+    },
+    "settings": { "locale": "en" }
+  }'
+```
+
+### Python
+
+```python title="python · Alpha 搜索（透传示例）"
+import os
+
+import requests
+
+payload = {
+    "model": "gpt-5.1",  # 是否可用取决于渠道配置
+    "input": [{"role": "user", "content": "weather in Hangzhou today"}],
+    "commands": {"search_query": [{"q": "weather", "recency": 1}]},
+    "settings": {"locale": "en"},
+}
+
+resp = requests.post(
+    "https://25y.si/v1/alpha/search",
+    headers={
+        "Authorization": f"Bearer {os.environ['SI_API_KEY']}",
+        "Content-Type": "application/json",
+    },
+    json=payload,
+    timeout=120,
+)
+resp.raise_for_status()
+
+print(resp.headers.get("Content-Type"))
+print(resp.text[:500])
+```
+
+示例中的搜索词与请求标识仅用于演示，不指向真实项目。由于响应结构由上游协议决定，示例只输出内容类型与原始响应片段，不假设固定字段。
+
+## 错误
+
+错误响应遵循平台统一的 OpenAI 兼容错误结构（包含 `error.message`、`error.type`、`error.code` 等字段），具体状态码与文案以实际返回为准；渠道不匹配或重试耗尽时，平台可能返回 5xx 或无可用渠道类错误。
+
+| 状态码 | 常见原因 |
+| --- | --- |
+| 400 | 缺少 `model`、`model` 为空、JSON 格式错误、请求体不是 JSON 对象，或上游拒绝请求参数 |
+| 401 | 未携带 API Key、格式错误或 Key 无效；上游鉴权失败也可能映射为 401 |
+| 403 | 当前分组或令牌无权使用该模型，或上游权限受限 |
+| 404 | 当前分组或渠道未开通 `/v1/alpha/search`、上游找不到端点或模型，或没有可用渠道 |
+| 429 | 触发平台限流，或上游搜索配额、速率限制 |
+| 5xx | 上游内部错误、超时或网关异常；可退避重试 |
+
+对于 429 与 5xx 可退避后重试；若返回渠道不支持或 404 类错误，继续重试通常无法解决，应先核对渠道能力与模型名。
+
+## 注意事项
+
+- 本接口是面向特定客户端（如 Codex 独立搜索流程）的专用协议，不是通用文本生成模型，也不保证所有分组都有可用渠道。
+- 响应按上游原样返回，网关不提供固定的响应 schema；升级客户端或切换渠道后，响应结构可能变化。
+- 当 Alpha 搜索在当前渠道不可用时，请改用 [DeepSeek 联网搜索](/api/tools/deepseek-search/)或[普通 Chat 模型](/api/text/chat-completions/)，不要向本端点发送 Chat Completions 请求体期望自动兼容。
+- 请通过环境变量注入 API Key，不要把真实 Key 写入前端代码或公开仓库。
+
+## 相关页面
+
+- [DeepSeek 联网搜索](/api/tools/deepseek-search/)
+- [DeepSeek 网页抓取](/api/tools/deepseek-fetch/)
+- [Chat Completions](/api/text/chat-completions/)
+- [协议兼容性](/guide/protocol-compatibility/)
+- [鉴权](/start/authentication/)
+- [模型与分组](/start/models-and-groups/)
+- [模型列表](/api/models/list-models/) · [定价](/api/models/pricing/)
+- [错误与限流](/start/errors-and-rate-limits/)

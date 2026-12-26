@@ -1,0 +1,342 @@
+---
+title: 异步任务与产物
+description: 使用 /v1/tasks 提交任务插件任务、轮询状态、列出产物并下载内容，了解鉴权方式、状态取值、Range 下载与常见错误。
+sidebar:
+  order: 1
+---
+
+需要几十秒到数分钟才能完成的任务（视频生成、音乐生成、批量图片等）不会在提交请求中直接给出结果。二五云SI 的异步任务分为两层接口：
+
+- **专用协议接口**：例如视频的 `POST /v1/videos`、`GET /v1/videos/{id}` 与 `GET /v1/videos/{id}/content`。它们由声明支持 `openai_video` 协议的任务插件提供，采用 OpenAI 风格，适合 OpenAI 兼容视频客户端。
+- **通用任务接口**：本文介绍的 `/v1/tasks`。按**任务插件 key** 提交，按**任务 ID** 查询状态与产物，适合专用协议未覆盖的任务类型，或需要显式列举、下载多份产物的场景。
+
+通用接口不绑定某个具体插件：实际可用能力取决于站点启用了哪些任务插件、你的 Key 所属分组是否可见对应模型，以及站点是否配置了可用渠道。**某个插件 key 或模型是否可用，以模型列表、控制台与模型广场为准，本文不承诺具体上架清单。**
+
+## 接口一览
+
+| 方法与路径 | 鉴权 | 用途 |
+| --- | --- | --- |
+| `POST https://25y.si/v1/tasks/{plugin_key}` | Bearer API Key | 提交任务。路径参数是**任务插件 key**，不是模型名。 |
+| `GET https://25y.si/v1/tasks/{task_id}` | Bearer API Key | 查询任务状态与进度。路径参数是提交返回的**任务 ID**。 |
+| `GET https://25y.si/v1/tasks/{task_id}/artifacts` | Bearer API Key | 列出任务产物与下载链接。 |
+| `GET https://25y.si/v1/tasks/{task_id}/artifacts/{artifact_key}/content` | Bearer API Key，或产物链接自带的访问凭证 | 下载或预览产物内容。同时支持 `HEAD`。 |
+
+:::caution[路径参数含义不同]
+`{plugin_key}` 与 `{task_id}` 在路由中占用同一段路径，但提交时传的是**插件 key**，查询与下载时传的是**任务 ID**。任务 ID 形如 `task_...`，是不透明字符串，请原样保存，不要解析或自行拼造。
+:::
+
+所有 `/v1/tasks` 请求都使用与其它接口相同的 API Key，在请求头中携带 `Authorization: Bearer $SI_API_KEY` 即可。
+
+## 提交任务
+
+```text
+POST https://25y.si/v1/tasks/{plugin_key}
+Content-Type: application/json
+```
+
+请求体为 JSON 对象：
+
+- `model` 必填，且必须属于路径中指定的任务插件所支持的模型；
+- 其余字段由插件定义，可能必填也可能可选。例如视频任务通常提供 `prompt`、时长等参数，音乐或图片任务的字段则各不相同。
+
+下面以当前上架的视频模型 `happywan-480p-gl` 为例。它在二五云SI 的任务插件 key 为 `llm2-video`；如果站点后续调整插件或模型，请以模型页、模型列表或返回的错误提示为准，替换为实际的插件 key 与模型 ID。
+
+```bash title="提交任务（字段由插件定义）"
+curl -sS -X POST "https://25y.si/v1/tasks/llm2-video" \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "happywan-480p-gl",
+    "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
+    "seconds": 4
+  }'
+```
+
+提交成功时返回 HTTP 200：
+
+```json
+{
+  "id": "task_xxx",
+  "task_id": "task_xxx",
+  "status": "queued",
+  "model": "happywan-480p-gl",
+  "created_at": 1760000000
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 任务 ID；后续查询与下载都使用它。 |
+| `task_id` | string | 与 `id` 相同的任务 ID，兼容不同客户端的取值习惯。 |
+| `status` | string | 受理后的初始状态，固定为小写 `queued`。 |
+| `model` | string | 本次提交解析到的模型名。 |
+| `created_at` | integer | 任务创建时间（Unix 秒）。 |
+
+:::tip[保存任务 ID]
+提交成功后拿到的是任务 ID，不是结果文件。请把它与自己的业务记录关联；如果需要对账或排查，保留任务 ID、创建时间和模型名即可，不需要保存请求中的敏感信息。
+:::
+
+## 查询任务状态
+
+```bash
+curl -sS "https://25y.si/v1/tasks/task_xxx" \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+成功时返回。任务刚创建时可能仍在排队，之后进入生成中：
+
+```json title="生成中（示意）"
+{
+  "task_id": "task_xxx",
+  "platform": "任务平台标识",
+  "status": "IN_PROGRESS",
+  "progress": "30%",
+  "fail_reason": "",
+  "created_at": 1760000000,
+  "finished_at": 0
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `task_id` | string | 任务 ID。 |
+| `platform` | string | 任务所属平台或插件标识，用于排查问题；不要把它当作稳定的业务枚举。 |
+| `status` | string | 任务状态，取值为大写字符串，见下表。 |
+| `progress` | string | 进度文本，常见形如 `10%`、`30%`、`100%`；可能为空或由插件上报。仅用于展示，不要用它判断终态。 |
+| `fail_reason` | string | 失败原因（服务端已脱敏）；未失败时通常为空字符串。 |
+| `created_at` | integer | 创建时间（Unix 秒）。 |
+| `finished_at` | integer | 完成时间（Unix 秒）；尚未结束时为 `0`。 |
+
+| `status` | 含义 | 是否终态 |
+| --- | --- | --- |
+| `SUBMITTED` | 已提交到上游，等待确认。 | 否 |
+| `QUEUED` | 排队中。 | 否 |
+| `IN_PROGRESS` | 生成或处理中。 | 否 |
+| `SUCCESS` | 成功，可以查询产物。 | 是 |
+| `FAILURE` | 失败，读取 `fail_reason`。 | 是 |
+
+兼容或过渡期还可能出现 `NOT_START`、`UNKNOWN` 等值；无法识别时按“尚未完成”处理并继续查询，不要直接当作失败。
+
+:::note[查询接口不返回文件]
+`GET /v1/tasks/{task_id}` 只返回任务状态与进度，不返回成片直链或文件列表。任务达到 `SUCCESS` 后，请继续调用产物列表接口获取下载地址。
+:::
+
+## 列出任务产物
+
+任务成功后，列出本次产生的结果文件：
+
+```bash
+curl -sS "https://25y.si/v1/tasks/task_xxx/artifacts" \
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+响应示例（以视频任务为例）：
+
+```json
+{
+  "task_id": "task_xxx",
+  "artifacts": [
+    {
+      "key": "video",
+      "type": "video",
+      "mime_type": "video/mp4",
+      "content_url": "https://25y.si/v1/tasks/task_xxx/artifacts/video/content?access=访问凭证"
+    }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `task_id` | string | 任务 ID。 |
+| `artifacts` | object[] | 产物列表。任务未成功、插件暂无可列出的产物，或该任务没有产物时为空数组。 |
+| `artifacts[].key` | string | 产物在本次任务内的标识，例如 `video`；下载时用作 `{artifact_key}`。 |
+| `artifacts[].type` | string | 产物类型，可能为 `video`、`audio`、`image`、`file`。 |
+| `artifacts[].mime_type` | string | 媒体类型，可选；部分插件不提供时为缺省或空字符串，请以实际下载响应的 `Content-Type` 为准。 |
+| `artifacts[].content_url` | string | **本方代理的下载链接**，已包含针对该任务与产物的访问凭证，可直接用于 GET/HEAD/Range 下载。 |
+
+关于 `content_url`：
+
+- 它是稳定的代理地址，不依赖上游临时链接；但其中的 `access` 参数是访问凭证，请按密钥同等对待，不要公开在前端页面、日志或工单中。链接只绑定对应的任务与产物，不要修改或自行拼接参数。
+- 使用 `content_url` 时**不需要再手动添加** `access` 参数或 `Authorization` 头；用 Bearer 鉴权访问不带凭证的同一路径也可以。
+- 当上游文件过期或任务结果被清理后，链接可能返回 `404`/`410`，此时需要重新生成任务。
+
+少数旧式视频任务（不是通过任务插件产生的历史产物）在响应顶层可能额外带 `legacy_content_url` 兼容字段。新接入请只依赖 `artifacts[].content_url`。
+
+## 下载产物内容
+
+### 方式一：使用 Bearer 与产物路径
+
+```bash
+curl -L \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -o output.mp4 \
+  "https://25y.si/v1/tasks/task_xxx/artifacts/video/content"
+```
+
+### 方式二：直接使用 `content_url`
+
+```bash
+curl -L -o output.mp4 \
+  "https://25y.si/v1/tasks/task_xxx/artifacts/video/content?access=访问凭证"
+```
+
+### 断点续传与只取元信息
+
+该内容接口由本方提供内容服务或流式代理上游内容：`GET` 返回媒体内容，`HEAD` 只返回响应头；支持转发客户端的 `Range` 请求，以及 `If-Range`、`If-None-Match`、`If-Modified-Since` 等缓存校验头。上游媒体支持范围请求时，可能返回：
+
+- `200 OK`：完整内容；
+- `206 Partial Content`：分段内容，响应带 `Content-Range`、`Content-Length`、`Accept-Ranges` 等头；
+- `304 Not Modified`：缓存仍有效；
+- `416 Range Not Satisfiable`：请求的范围无效。
+
+```bash
+# 先取元信息，确认是否支持分段与文件大小
+curl -sSI \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  "https://25y.si/v1/tasks/task_xxx/artifacts/video/content"
+
+# 只下载前 1 MiB 用于预览
+curl -L \
+  -H "Authorization: Bearer $SI_API_KEY" \
+  -H "Range: bytes=0-1048575" \
+  -o part0.bin \
+  "https://25y.si/v1/tasks/task_xxx/artifacts/video/content"
+```
+
+:::note[最大兼容性做法]
+并非所有产物都支持 Range，是否分段以实际响应的状态码与 `Accept-Ranges` 为准。需要大文件下载或断点续传时，先发 `HEAD` 查看 `Accept-Ranges`，再用小范围 `Range` 请求验证。
+:::
+
+### 用 `content_url` 访问时的限流
+
+不带 API Key、只凭链接访问时，站点会对匿名访问施加并发与频率限制，超限返回 HTTP 429、`code: "artifact_access_limited"`，并带 `Retry-After`。需要高并发批量拉取时，请控制并发数并按 `Retry-After` 退避重试，或改用带 Bearer 的路径。
+
+## 示例：Python 完整流程
+
+下面的示例以 `happywan-480p-gl` 为例，演示提交、轮询、列出产物并下载第一个产物。它仅用于演示通用任务流程；生产环境请补充更完整的退避与超时控制（可参考[官链视频完整示例](/cookbook/video-official-link/)中的写法）。
+
+```python title="submit → poll → artifacts → download"
+import os
+import time
+
+import requests
+
+BASE = "https://25y.si/v1"
+SESSION = requests.Session()
+SESSION.headers["Authorization"] = f"Bearer {os.environ['SI_API_KEY']}"
+
+# 1) 提交：路径参数是任务插件的 key，不是模型名
+created = SESSION.post(
+    f"{BASE}/tasks/llm2-video",
+    json={
+        "model": "happywan-480p-gl",
+        "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上",
+        "seconds": 4,
+    },
+    timeout=60,
+)
+created.raise_for_status()
+task_id = created.json()["id"]
+print("提交成功:", task_id)
+
+# 2) 轮询：路径参数是任务 ID
+deadline = time.time() + 30 * 60
+delay = 5
+while time.time() < deadline:
+    info = SESSION.get(f"{BASE}/tasks/{task_id}", timeout=30)
+    info.raise_for_status()
+    task = info.json()
+    print(task["status"], task.get("progress") or "")
+    if task["status"] == "SUCCESS":
+        break
+    if task["status"] == "FAILURE":
+        raise RuntimeError(f"任务失败: {task.get('fail_reason') or '未知原因'}")
+    time.sleep(delay)
+    delay = min(delay * 1.5, 15)
+else:
+    raise TimeoutError(f"等待任务 {task_id} 超时")
+
+# 3) 列出产物，并直接使用 content_url 下载（该链接自带访问凭证）
+listed = SESSION.get(f"{BASE}/tasks/{task_id}/artifacts", timeout=30)
+listed.raise_for_status()
+artifacts = listed.json().get("artifacts", [])
+if not artifacts:
+    raise RuntimeError("任务成功，但当前插件没有可下载的产物")
+
+artifact = artifacts[0]
+# content_url 已自带访问凭证，无需再发送 Bearer；这里有意不使用 SESSION
+with requests.get(artifact["content_url"], stream=True, timeout=(10, 120)) as resp:
+    resp.raise_for_status()
+    with open("output.mp4", "wb") as f:
+        for chunk in resp.iter_content(chunk_size=1 << 16):
+            if chunk:
+                f.write(chunk)
+
+print("已下载:", artifact["key"], artifact.get("mime_type") or "")
+```
+
+如果产物不是视频，请把输出文件名换成对应的扩展名（例如音频用 `.mp3`、图片用 `.png`），并以 `mime_type` 或响应头为准。
+
+## 与 `/v1/videos` 专用接口的关系
+
+| 维度 | `/v1/videos`（视频专用） | `/v1/tasks`（通用任务） |
+| --- | --- | --- |
+| 提交入口 | 按请求体中的 `model` 路由到声明 `openai_video` 的任务插件。 | 按路径中的任务插件 key 提交，`model` 必须属于该插件。 |
+| 任务状态 | 小写：`queued`、`in_progress`、`completed`、`failed`。 | 大写：`SUBMITTED`、`QUEUED`、`IN_PROGRESS`、`SUCCESS`、`FAILURE`。 |
+| 结果获取 | 完成响应中可能带 `url`、`video_url`（仅官链插件）；否则用 `/v1/videos/{id}/content` 下载。 | 查询接口不返回文件；成功后通过 `artifacts[].content_url` 下载，支持 Range。 |
+| 适用场景 | OpenAI 兼容视频客户端、视频生成任务，尤其是需要读取官方直链的官链模型。 | 专用协议未覆盖的插件任务、音频/图片/多文件产物，或需要显式产物列表与分段下载的场景。 |
+
+两条链路底层使用同一套任务记录与任务 ID：一个视频任务也可以用 `GET /v1/tasks/{task_id}` 查看大写状态；若该插件支持产物列表，还能通过产物接口获取 `content_url`。但它们的响应结构与状态命名不同，不要用同一套解析逻辑混用。
+
+- 做视频生成，或要读取官链直链：优先使用 `/v1/videos`，见[创建视频](/api/video/create/)、[查询视频](/api/video/status/)、[下载视频](/api/video/content/)与[官链视频完整示例](/cookbook/video-official-link/)。
+- 做音频、图片等其它任务，或需要统一列举/分段下载产物：使用本文的 `/v1/tasks`。
+
+## 错误处理
+
+### 提交阶段
+
+- **HTTP 400，`{"code":"plugin_request_invalid","message":"...","data":null}`**：插件校验失败，例如缺少必填字段、参数越界，或插件在构建上游请求时校验失败。`message` 会指出原因，按提示修正请求。
+- **HTTP 400，`task plugin not found` 或 `model is required`**：插件 key 不存在，或请求体缺少 `model`。核对插件 key 与模型 ID。
+- **HTTP 401 / 403**：与其它接口一致，分别表示 Key 无效/未提供，或 Key 的分组、账号状态、IP 限制不通过。
+- **HTTP 429 / 5xx**：被限流或上游临时异常。提交请求重试前请先确认是否已生成任务：提交超时或遇到 5xx 时，任务可能已被受理，盲目重发可能创建重复任务并重复计费。
+
+### 查询、产物与下载
+
+| HTTP 状态与错误码 | 含义 | 处理建议 |
+| --- | --- | --- |
+| `404` / `artifact_not_found` | 任务不存在或不属于当前 Key，或产物 key 不存在。 | 确认任务 ID 与 Key 属于同一账号，且使用的是产物列表返回的 key。 |
+| `409` / `artifact_not_ready` | 任务尚未成功，产物还未就绪（下载内容时）。 | 继续轮询任务状态，达到 `SUCCESS` 后再下载产物。 |
+| `410` / `artifact_gone` | 上游文件已过期或任务结果已被清理。 | 无法恢复，需要重新生成；下次请在完成后尽快转存。 |
+| `502` / `artifact_upstream_error`、`artifact_request_rejected` | 拉取上游内容失败，或请求被拒绝。 | 稍后重试；持续失败时保留任务 ID 与时间用于排查。 |
+| `503` / `artifact_plugin_unavailable`、`artifact_upstream_busy` | 任务插件不可用，或上游繁忙。 | 按 `Retry-After`（如有）退避后重试。 |
+| `504` / `artifact_upstream_timeout` | 拉取上游内容超时。 | 稍后重试；大文件可尝试分段下载。 |
+| `429` / `artifact_access_limited` | 匿名凭证访问触发限流。 | 按 `Retry-After` 退避，降低并发。 |
+
+产物相关错误通常采用如下结构：
+
+```json
+{
+  "error": {
+    "message": "Task or artifact not found",
+    "type": "artifact_not_found",
+    "code": "artifact_not_found"
+  }
+}
+```
+
+`type` 与 `code` 在产物接口中通常相同，`message` 为英文可读说明。查询接口的“任务不存在”仍使用 `{"error":{"message":"Task not found","type":"invalid_request_error"}}` 结构，不包含 `code`。
+
+### 轮询与超时的通用建议
+
+- 任务从提交到完成可能需要数分钟，`queued` 与 `in_progress` 都是正常中间状态。建议从 5 秒左右开始轮询，按 1.5 倍逐步退避到 15–30 秒，并设置总等待上限（例如 30–60 分钟，按业务调整）。
+- 只在 `SUCCESS` 或 `FAILURE` 时停止轮询；对 `NOT_START`、`UNKNOWN` 或暂时无法识别的状态继续退避等待。
+- 对查询接口的 `429` 与 `5xx` 做有限次指数退避重试；不要对 `400`、`401`、`403`、`404` 盲目重试。
+
+## 相关文档
+
+- [模型列表](/api/models/list-models/)：确认当前 Key 可见的模型与端点类型。
+- [模型定价数据](/api/models/pricing/)：查看模型分组、计费模式与官方参考价。
+- [视频任务](/guide/video-tasks/)：视频生成任务的通用流程说明。
+- [创建视频](/api/video/create/)、[查询视频](/api/video/status/)、[下载视频](/api/video/content/)：`/v1/videos` 专用接口。
+- [官链视频完整示例](/cookbook/video-official-link/)：可复制的提交、轮询与下载脚本。

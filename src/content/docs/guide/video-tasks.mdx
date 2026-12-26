@@ -1,0 +1,185 @@
+---
+title: 视频生成异步任务
+description: 视频生成任务的完整流程：POST /v1/videos 创建、GET /v1/videos/{task_id} 轮询状态、读取官链 url/video_url 或用 /content 下载成片，以及超时退避、计费、失败与幂等注意事项。
+sidebar:
+  order: 6
+---
+
+视频生成通常需要数十秒到数分钟，无法在一个 HTTP 请求内返回最终文件。二五云SI 使用 OpenAI 风格的异步任务接口：先创建任务拿到任务 ID，再轮询任务状态，完成后读取结果。带 `-gl` 后缀的 llm2 官链模型会在完成响应中额外返回官方签名直链；所有插件视频模型都可以通过本站的 `/content` 代理下载成片。
+
+| 步骤 | 方法与路径 | 作用 |
+| --- | --- | --- |
+| 1. 创建 | `POST https://25y.si/v1/videos` | 提交生成参数，返回任务对象与任务 ID |
+| 2. 轮询 | `GET https://25y.si/v1/videos/{task_id}` | 查询 `queued`、`in_progress`、`completed`、`failed` 等状态 |
+| 3a. 官链下载 | 完成响应中的 `url` 或 `video_url` | 仅官链模型/渠道可能返回，直连上游签名地址下载 |
+| 3b. 代理下载 | `GET https://25y.si/v1/videos/{task_id}/content` | 所有插件视频模型的通用兜底，需本站鉴权 |
+
+接口字段的完整定义见[创建视频](/api/video/create/)、[查询视频](/api/video/status/)与[下载视频](/api/video/content/)。官链的专项说明见[官链视频说明](/guide/official-video-link/)，可直接运行的完整脚本见[官链视频完整示例](/cookbook/video-official-link/)。
+
+## 流程与状态机
+
+```text
+POST /v1/videos
+      │ 成功：HTTP 200，返回 id（task_...）、status=queued
+      ▼
+   queued ─────► in_progress ─────► completed ──► 读取 url/video_url 或请求 /content
+      │               │                  │
+      │               │                  └─ 官方直链可能带签名与时效，需尽快下载/转存
+      │               ▼
+      └───────────► failed（停止轮询；error 可能包含 code 与 message）
+```
+
+前端的进度条只适合展示 `progress`；判断终态与下一步动作要看 `status`。`queued` 表示任务已受理、等待上游调度；`in_progress` 表示上游生成中；只有 `completed` 才可以取成片。
+
+## 第一步：创建任务
+
+`POST /v1/videos` 接受 JSON 请求体（部分模型/插件也接受 `multipart/form-data`）。最小请求通常包含模型、提示词与时长：
+
+```bash title="curl · 创建视频任务（happywan-480p-gl）"
+curl -sS https://25y.si/v1/videos \\
+  -H "Authorization: Bearer $SI_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "happywan-480p-gl",
+    "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
+    "seconds": 4
+  }'
+```
+
+成功时返回 HTTP 200 与任务对象，而不是视频文件：
+
+```json title="创建响应（示意）"
+{
+  "id": "task_xxx",
+  "object": "video",
+  "model": "happywan-480p-gl",
+  "status": "queued",
+  "progress": 0,
+  "created_at": 1760000000
+}
+```
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `model` | string | 必填。当前 Key 分组中可用的视频模型，以[模型列表](/api/models/list-models/)与[定价页](/api/models/pricing/)为准。 |
+| `prompt` | string | 通常必填。视频提示词；内容与长度限制由模型决定。 |
+| `seconds` | number | 成片时长（秒）。是否为必填、可选范围与整数要求由模型决定；例如当前 `happywan-480p-gl` 要求 4–45 的整数，且必须显式传入。 |
+| `size`、`aspect_ratio`、`resolution` | string | 画幅或分辨率。仅部分模型支持，是否可选与允许值以模型说明为准，不是所有模型的统一字段。 |
+| `image`、`input_reference`、`images` | 视模型而定 | 图生视频 / 首帧 / 参考图。字段名、是 URL 还是上传文件、可接收数量均由模型与插件决定；部分模型支持 multipart 的 `input_reference` 文件字段。 |
+| 其他字段 | 视模型而定 | 例如 `seed`、`metadata`、`watermark`、`generate_audio`、`mode` 等模型特有参数，只在对应模型/渠道生效；未支持的字段可能被忽略或被上游拒绝。 |
+
+:::caution[不要给所有模型套用同一组字段]
+不同视频插件对字段的要求差异很大：有的要求显式传 `seconds`，有的只接受 4、6、8 秒等固定档位，有的允许省略时长由上游决定；有的接收 URL 形式的参考图，有的支持上传文件，还有的只接受特定字段（例如将参考图放在 `metadata` 中）。调用前请查看所选模型的当前说明，并以接口返回的参数错误为准调整。
+:::
+
+## 任务 ID 与上游任务 ID
+
+创建成功后返回的 `id` 形如 `task_xxx`，由二五云SI 生成，是**本站公开任务 ID**。轮询、下载 `/content`、在控制台查询任务都使用这个 ID。
+
+上游供应商自己的任务 ID 由本站内部保存并用于向上游查询、拉取成片；它不属于公开 API 字段，通常也不会出现在响应中。请不要把上游任务 ID 或从其他渠道得到的 ID 拼到本站 URL 中，也不要尝试解析 `task_...` 的内部结构——把它当作不透明字符串原样保存即可。
+
+## 第二步：轮询任务状态
+
+```bash title="curl · 查询任务状态"
+curl -sS "https://25y.si/v1/videos/TASK_ID" \\
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+| `status` | 含义 | 建议动作 |
+| --- | --- | --- |
+| `queued` | 已受理，排队等待上游调度。 | 继续按退避策略轮询。 |
+| `in_progress` | 正在生成。 | 继续轮询；`progress` 可能不是线性增长。 |
+| `completed` | 生成成功。 | 读取 `url`/`video_url`（仅官链模型可能返回），并用 `/content` 兜底；详见[查询视频](/api/video/status/)。 |
+| `failed` | 生成失败。 | 停止轮询，查看 `error.code` 与 `error.message`；不要自动重发同一请求。 |
+
+任务状态主要由本站后台向上游推进。轮询请求通常读取本站已保存的最新状态（个别渠道会实时向上游查询），因此无需以秒级高频轮询。
+
+### 轮询频率与客户端超时
+
+推荐的客户端策略：
+
+- 首次等待约 3 秒再查询，之后每次间隔按约 1.5 倍递增，封顶 15 秒左右；
+- 为整个等待过程设置总截止时间（例如 30 分钟或更长；实际耗时随排队、模型与上游负载变化，历史上有数分钟才完成的情况）；
+- 遇到 `429` 遵循响应中的 `Retry-After` 并降低频率；GET 请求遇到网络错误或 5xx 可有限次退避重试；
+- 长时间停在 `queued`/`in_progress` 不代表失败，不要用几十秒的短超时判定任务失败；
+- 总超时后停止本轮轮询并保留任务 ID，稍后到控制台核对，不要立即重复提交同一提示词。
+
+平台对长时间未完成的任务也有超时处理：超时后任务会被标记为 `failed`，符合条件的按规则退款。请不要把客户端超时与平台超时混为一谈。
+
+## 第三步：获取成片
+
+### 方式一：官方直链（仅官链模型可能返回）
+
+当模型由 llm2 上游的官链插件提供（`-gl` 系列）且任务完成时，查询响应可能包含 `url` 与 `video_url`：
+
+```json title="completed（官链插件示意，链接为占位）"
+{
+  "id": "task_xxx",
+  "object": "video",
+  "model": "happywan-480p-gl",
+  "status": "completed",
+  "progress": 100,
+  "created_at": 1760000000,
+  "completed_at": 1760000227,
+  "url": "https://<上游返回的签名域名>/<路径>?<签名参数>",
+  "video_url": "https://<上游返回的签名域名>/<路径>?<签名参数>"
+}
+```
+
+- `url` 与 `video_url` 都可能出现，也可能只有其中一个；两者通常指向同一条上游官方直链。代码中可取 `info.get("url") or info.get("video_url")`。
+- 它们是上游返回的官方签名直链，域名由上游决定（常见示例为 `*.jianying.com` 子域名，但并非固定承诺），文档与示例不保证任何域名，应以实际响应为准。
+- 直链带有签名，可能有时效，也可能被上游清理而失效。拿到后应尽快下载并转存到自己的对象存储或 CDN；不要把直链直接作为长期资源地址暴露在前端。
+- 直链 URL 属于敏感信息，请勿粘贴到公开文档、工单、日志或聊天记录中。
+- **下载直链时不要携带本站的 `Authorization` 请求头**。直链位于第三方域名，不需要本站鉴权，带上 Key 反而会泄露凭证。
+- 官链是渠道级扩展字段，**不是 OpenAI 视频协议的标准字段，也不是所有视频模型通用的能力**。其它模型或渠道的完成响应可能没有 `url`/`video_url`，这属于正常情况，此时使用 `/content`。
+
+关于官链的完整概念、适用范围、直链下载与安全注意事项，见[官链视频说明](/guide/official-video-link/)。
+
+### 方式二：`/content` 代理下载（通用兜底）
+
+```bash title="curl · 通过本站代理下载成片"
+curl -L --fail -o output.mp4 \\
+  "https://25y.si/v1/videos/TASK_ID/content" \\
+  -H "Authorization: Bearer $SI_API_KEY"
+```
+
+- `GET` 与 `HEAD` 均可使用，成功时返回视频二进制流，通常为 `video/mp4`，具体 `Content-Type` 由上游文件决定。
+- 这是本站的流式代理：网关向上游取流并转发给你，需要 Bearer API Key，且只允许查询属于当前账号的任务；任务必须已经 `completed`。
+- 支持 `Range` 分段请求（是否生效取决于上游文件）、条件请求与 `HEAD` 探测，便于断点续传和校验。
+- 响应头包含 `Cache-Control: private, no-store` 等安全限制；请不要绕过鉴权或缓存代理结果到共享缓存。
+- 若返回 `410`（产物已过期/被清理）或 `404`，或官链失效，可先尝试本接口兜底；若两者都不可用，通常只能重新生成任务。
+
+## 计费、失败与幂等
+
+### 计费方式
+
+视频模型按**秒**或按**次**计费，具体采用哪种模式、单价与可用分组以[模型定价数据](/api/models/pricing/)和模型页为准，本页不写死价格。通常流程是：提交任务时按预估用量预扣，任务完成后按实际结果结算差额，任务失败或超时按规则退款；以服务端账单与实际结算为准。
+
+`seconds` 等决定成片时长的参数往往同时决定计费用量。提交前请确认时长与参数，因为重复提交、提前重试或生成多条任务都会各自产生任务记录与费用。下载官链直链本身不经过本站，也不属于生成计费步骤；计费针对模型生成任务。
+
+### 失败处理
+
+- `failed` 是终态：停止轮询，读取 `error` 中的 `code`/`message`。不同模型给出的错误可能较笼统，不要仅凭固定文案做逻辑判断，也不要对同一请求无限自动重试。
+- 常见失败包括提示词或参数不合法、参考图或输入素材不可用、内容审核拦截、上游排队/生成超时、上游服务异常等。
+- 如果任务失败且被判定为平台/上游原因，可能按规则退款；具体结果以账单为准。必要重试前先修正参数。
+
+### 避免重复提交
+
+`POST /v1/videos` **不是幂等接口**：再次发送同一个请求体会创建新的任务。网络超时或 `5xx` 并不代表任务没有被受理，盲目重发可能造成重复任务和重复扣费。建议：
+
+1. 为每次提交记录本地请求标识、提交时间、模型与参数；
+2. 遇到提交超时/5xx 先到控制台任务记录或通过已有任务 ID 核对状态，再决定是否重新提交；
+3. 不要对 `400`、`401`、`403` 等确定性错误重试；只对 `429`、临时网络错误按退避策略重试 GET 查询；
+4. 生成成功后尽快转存成片，避免依赖会过期的链接。
+
+`content`、`status` 的响应头、错误体与更多超时细节见具体的 API 页面；错误码通用说明见[错误响应与限流](/start/errors-and-rate-limits/)。
+
+## 相关链接
+
+- [创建视频](/api/video/create/)：`POST /v1/videos` 的请求字段、multipart 说明与示例。
+- [查询视频](/api/video/status/)：`GET /v1/videos/{task_id}` 的响应字段与状态取值。
+- [下载视频](/api/video/content/)：`GET|HEAD /v1/videos/{task_id}/content` 的流式下载、Range 与错误。
+- [官链视频说明](/guide/official-video-link/)：llm2 `-gl` 官链模型、`url`/`video_url` 与直接下载。
+- [官链视频完整示例](/cookbook/video-official-link/)：提交、轮询、官链下载与 `/content` 兜底的完整脚本。
+- [异步任务与产物](/api/tasks/tasks/)：通用任务接口。
+- [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)、[模型与分组](/start/models-and-groups/)：确认可用视频模型、端点与计费。

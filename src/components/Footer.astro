@@ -1,0 +1,52 @@
+---
+import mark from '../assets/brand-mark.svg';
+import EditLink from 'virtual:starlight/components/EditLink';
+import LastUpdated from 'virtual:starlight/components/LastUpdated';
+import Pagination from 'virtual:starlight/components/Pagination';
+import SiIcon from './SiIcon.astro';
+
+const { entry } = Astro.locals.starlightRoute;
+const isSplash = entry.data.template === 'splash';
+const year = new Date().getFullYear();
+
+const links = [
+  { label: '主站', href: 'https://25y.si/' },
+  { label: '控制台', href: 'https://25y.si/console' },
+  { label: 'GitHub', href: 'https://github.com/Wu-jiyan/25y-si-docs' },
+];
+---
+
+<footer class="si-footer not-content">
+  {
+    !isSplash && (
+      <div class="si-footer__doc">
+        <div class="si-footer__meta">
+          <EditLink />
+          <LastUpdated />
+        </div>
+        <Pagination />
+      </div>
+    )
+  }
+
+  <div class="si-footer__bar">
+    <div class="si-footer__identity">
+      <img src={mark.src} alt="" width="34" height="34" loading="lazy" />
+      <div>
+        <p class="si-footer__title">二五云SI API 文档</p>
+        <p class="si-footer__desc">统一多协议接入 · 文本 / 图像 / 音频 / 视频</p>
+      </div>
+    </div>
+    <nav class="si-footer__nav" aria-label="页脚导航">
+      {
+        links.map((link) => (
+          <a href={link.href} target="_blank" rel="noopener noreferrer">
+            {link.label}
+            <SiIcon name="arrow-up-right" size="0.75rem" strokeWidth={2} />
+          </a>
+        ))
+      }
+    </nav>
+    <p class="si-footer__copy">© {year} 25y.si</p>
+  </div>
+</footer>

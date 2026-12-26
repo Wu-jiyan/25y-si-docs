@@ -1,0 +1,296 @@
+---
+title: 模型定价数据
+description: 使用公开接口 GET https://25y.si/api/pricing 获取模型、分组、端点类型与计费模式，用于客户端动态展示与选择模型。
+sidebar:
+  order: 2
+---
+
+`GET https://25y.si/api/pricing` 是二五云SI 的公开定价数据接口，[模型广场](https://25y.si/pricing) 展示的模型、分组与价格信息即来源于这份数据。它适合用来：
+
+- 在客户端启动时动态生成模型列表、能力标签与分组选择；
+- 在模型对比页按端点类型、计费模式和参考价筛选模型；
+- 展示官方参考价、分组倍率与计费维度，帮助用户选型。
+
+需要强调：**它不是计费接口，也不承诺复现最终扣费**。接口返回的表达式与倍率用于说明计价规则，所有费用以服务端账单与实际结算为准。本站不对某个模型或某个分组承诺固定价格，价格与上架状态可能随时调整。
+
+:::caution[地址不要写错]
+公开定价数据位于 `https://25y.si/api/pricing`。`/v1/pricing` 不存在，也没有 OpenAI 兼容的定价端点；请不要把路径写成 `/v1/pricing`。
+:::
+
+## 请求
+
+```bash
+curl -sS https://25y.si/api/pricing -o pricing.json
+```
+
+- **方法与路径**：`GET https://25y.si/api/pricing`
+- **请求体 / 查询参数**：无。
+- **鉴权**：公开只读接口，通常无需 API Key。未登录时返回公开可见范围；携带控制台登录态访问时，响应会按该账号的可用分组进一步过滤。`sk-` 开头的 API Key 不是这里的控制台登录凭据。
+- **缓存头**：响应带 `Cache-Control: no-store` 等禁止缓存头；请勿长期缓存整份响应。
+- **跨域**：接口不保证为任意来源的浏览器跨域请求返回 CORS 响应头。浏览器页面请通过自己的同源后端转发获取，不要把任何密钥写进前端。
+
+:::note[公开不等于永久不变]
+模型广场是公开页面，因此匿名通常可以读取定价数据；是否允许匿名访问由站点配置决定。若站点关闭该公开模块，请求会返回 HTTP 403。站点自带的定价缓存在服务端约每分钟刷新一次，因此两次请求之间可能存在短暂的更新延迟。
+:::
+
+## 响应结构总览
+
+响应是 JSON 对象，顶层同时包含模型数组、分组信息和展示辅助数据：
+
+| 顶层字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `success` | boolean | 请求是否成功。 |
+| `data` | object[] | 模型定价对象数组，已按当前访问者的可见范围过滤。 |
+| `vendors` | object[] | 供应商字典：`id`、`name`，可选 `description`、`icon`。用 `data[].vendor_id` 关联。 |
+| `usable_group` | object | 当前访问者可用的分组：分组名 → 分组说明。 |
+| `group_ratio` | object | 可用分组的倍率：分组名 → 数值，已按可见范围过滤。 |
+| `group_forced_price` | object | 分组强制按次价：分组名 → 数值（USD/次）。设置后该分组不再使用模型自身定价；当前可能为空对象。仅作展示参考，不要据此自行推算实付金额。 |
+| `group_meta` | object | 分组展示元数据，例如 `color`、`badge`。 |
+| `group_vendors` | object | 分组 → 该分组承载的供应商标识数组。 |
+| `vendor_collections` | object | 供应商集合：集合名 → 供应商名数组。 |
+| `vendor_icons` | object | 供应商 → 图标标识。 |
+| `supported_endpoint` | object | 主要端点类型 → `path`、`method` 的参考映射，例如 `openai`、`anthropic`、`gemini`。实际请求路径以各接口文档为准。 |
+| `auto_groups` | string[] | 当前可用于 Auto 分组路由的候选分组。 |
+| `auto_group_chain` | string[] | Auto 分组的完整路由链，只读展示。 |
+| `defaults` | object | 模型广场默认排序方式与维度，例如 `sort`、`dimension`。 |
+| `filter_defaults` | object | 模型广场筛选器的展示参数，例如 `collapsible`、`visible_options`。 |
+| `model_order` | object | 模型广场的排序结果，例如 `recommended`、`requests` 等模型名数组。 |
+| `original_price_settings` | object | 官方参考价的展示开关与汇率快照：`enabled`、`show_by_default`、`usd_cny_rate`、`rate_updated_at`、`rate_source`，仅用于展示换算。 |
+| `pricing_version` | string | 定价数据版本标记，可能随站点更新变化。 |
+
+:::note[关于过滤口径]
+`data`、`enable_groups`、`group_ratio` 与 `usable_group` 已经按当前访问者的可见范围过滤。公开匿名响应通常覆盖全部公开分组，但它**不知道你用哪把 API Key**；如果客户端用一把仅限特定分组的 Key 调用模型，仍需把 `enable_groups` 与那把 Key 的分组取交集。用控制台登录态请求时，响应才会按该账号的可用分组过滤。
+:::
+
+## 模型对象字段
+
+`data[]` 中的每个对象描述一个模型。除 `model_name`、`quota_type`、`model_ratio`、`model_price`、`owner_by`、`completion_ratio`、`enable_groups`、`supported_endpoint_types`、`aa_elo_scores` 外，多数扩展字段带有 `omitempty`，未配置时可能不出现。以下为响应示例（省略了价格数值与部分可选字段，不构成报价）：
+
+```json title="data[] 中单个模型对象（结构示意，省略价格数值字段）"
+{
+  "model_name": "your-model-id",
+  "description": "模型说明文字",
+  "tags": "文本",
+  "quota_type": 0,
+  "owner_by": "",
+  "enable_groups": ["可用分组 A", "可用分组 B"],
+  "supported_endpoint_types": ["openai", "anthropic"],
+  "billing_mode": "tiered_expr",
+  "billing_expr": "服务端计价表达式",
+  "billing_usage_schema": {
+    "seconds": {
+      "type": "number",
+      "unit": "second",
+      "description": { "zh": "视频生成单价", "en": "Video generation unit price" }
+    }
+  },
+  "ordinary_pricing": true,
+  "rating": "A",
+  "aa_source": "artificialanalysis",
+  "aa_elo_scores": {},
+  "context_length": 128000,
+  "max_input_tokens": 128000,
+  "max_output_tokens": 8192,
+  "input_modalities": ["text", "image"],
+  "output_modalities": ["text"]
+}
+```
+
+:::caution[示例仅用于展示结构]
+上例省略了 `model_ratio`、`model_price`、`completion_ratio`、`rating_score`、`aa_intelligence_score`、`original_price` 等数值字段，`rating`、`aa_source` 等展示值也只是占位，**都不是任何模型的真实报价、评分或排名**。真实数据请始终以实时响应为准。
+:::
+
+### 标识、展示与能力
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `model_name` | string | 模型 ID，调用接口时的 `model` 值。 |
+| `description` | string | 模型说明，可选。 |
+| `tags` | string | 展示标签，例如 `文本`、`图片`、`视频`、`工具`；可选。 |
+| `icon` | string | 模型图标标识，可选。 |
+| `vendor_id` | integer | 供应商 ID，对应顶层 `vendors[].id`；可选。 |
+| `variant_of` | string | 所属模型家族的主模型名，仅用于分组展示，不参与计费；可选。 |
+| `context_length` | integer | 上下文长度上限（token）；可选。 |
+| `max_input_tokens` | integer | 最大输入 token 数；可选。 |
+| `max_output_tokens` | integer | 最大输出 token 数；可选。 |
+| `input_modalities` | string[] | 输入模态，例如 `text`、`image`、`audio`；可选。 |
+| `output_modalities` | string[] | 输出模态，例如 `text`、`image`、`video`、`audio`；可选。 |
+
+:::note[展示字段与能力字段]
+`tags` 与 `description` 是给人看的展示信息，不应当作强类型能力声明；判断模型能否处理某类输入输出，优先看 `supported_endpoint_types`、`input_modalities` 与 `output_modalities`。
+:::
+
+### 可用范围与端点类型
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `enable_groups` | string[] | 上架该模型的分组，已按当前访问者可见范围过滤。包含某分组只表示“该分组可见此模型”，不代表任意 Key 都能调用。 |
+| `supported_endpoint_types` | string[] | 该模型支持的端点类型，如 `openai`、`anthropic`、`gemini`、`image-generation`、`openai-video`、`deepseek-tools-search`、`deepseek-tools-fetch` 等。 |
+| `owner_by` | string | 兼容字段，当前通常为空字符串；不要用它判断可用性。 |
+
+### 计费相关字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `quota_type` | integer | 兼容计费类型：`0` 表示未配置固定按次价（传统上按量/倍率计费，或由表达式计价）；`1` 表示配置了按次固定价 `model_price`。出现 `billing_mode: "tiered_expr"` 时，实际计费以表达式与 `billing_usage_schema` 为准，`quota_type` 仅作兼容参考。 |
+| `model_ratio` | number | 按量计费时的模型倍率（传统倍率字段）。 |
+| `completion_ratio` | number | 输出（补全）相对输入的倍率，用于传统倍率计费。 |
+| `model_price` | number | 按次固定价（`quota_type` 为 `1` 时使用）。 |
+| `cache_ratio` | number | 缓存读取倍率，可选。 |
+| `create_cache_ratio` | number | 缓存写入倍率，可选。 |
+| `image_ratio` | number | 图像用量倍率，可选。 |
+| `audio_ratio` | number | 音频输入倍率，可选。 |
+| `audio_completion_ratio` | number | 音频输出倍率，可选。 |
+| `billing_mode` | string | 计费模式。出现 `tiered_expr` 时表示使用表达式计价；缺省或为空表示传统倍率/固定价模式。 |
+| `billing_expr` | string | 服务端计价表达式，仅在表达式计价模式下出现。**内部规则，请勿在客户端解析或复现。** |
+| `billing_usage_schema` | object | 表达式计价所依赖的用量维度及单位。键为用量名（如 `seconds`），值为 `{type, unit, unitLabel, enum, enumLabels, description}` 等描述字段的组合；可选。 |
+| `billing_usage_examples` | object[] | 用量示例，每项通常包含 `label` 与 `facts`；可选，仅用于界面展示。 |
+| `billing_plugin_variants` | object[] | 同一模型在不同任务插件下的计费覆盖，每项包含 `plugin_key`、`plugin_name`、`billing_mode`、`billing_expr`、`billing_usage_schema`、`billing_usage_examples` 等；可选。 |
+| `ordinary_pricing` | boolean | 普通（非插件）请求是否仍按模型级价格计费；可选，用于区分插件任务与普通请求的计价归属。 |
+| `pricing_version` | string | 模型级定价版本标记，可选。 |
+
+### 官方参考价与评分（不参与扣费）
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `original_price` | object | 管理员配置的官方标价基准，仅用于展示原价与折扣；未配置时字段不出现。包含 `currency`、`input`、`output`、`cache_read`、`cache_write`、`request`，分时模型还可能带 `off_peak`（`input`、`output`、`cache_read`）。token 价格按每百万 token 计，`request` 为每次请求的价格。 |
+| `rating` | string | 综合档位，如 `D`、`C`、`B`、`A`、`S`、`SS`、`SSS`、`EX`；可选。 |
+| `rating_score` | number | 综合评分（DeepSWE Pass@1 口径）；可选。 |
+| `aa_intelligence_score` | number | Artificial Analysis 智能指数分数；可选。 |
+| `aa_intelligence_rating` | string | 对应智能指数的档位；可选。 |
+| `aa_source` | string | 评分来源标识，例如 `artificialanalysis`；可选。 |
+| `aa_elo_scores` | object | 媒体榜 Elo 分数，按维度为键，值形如 `{elo, ci_95, rating}`；未上榜时为空对象。 |
+
+## 如何理解不同计费模式
+
+### 传统倍率与按次固定价
+
+当 `billing_mode` 缺失或为空时，模型沿用传统计费字段：
+
+- `quota_type` 为 `0`：按 token 等用量与 `model_ratio`、`completion_ratio` 计算，缓存、图像、音频等倍率按模型配置可选出现。
+- `quota_type` 为 `1`：按次固定价，使用 `model_price`。
+
+这些字段仍然保留，用于兼容展示与识别。实际扣费由服务端按最终用量结算，不要直接拿这些字段自行扣费。
+
+### 表达式计价：分时、阶梯与按用量
+
+当 `billing_mode` 为 `tiered_expr` 且 `billing_expr` 非空时，模型由服务端计价表达式定价。它可能综合：
+
+- **分时或阶梯**：同一模型在不同时段、不同用量档位有不同价格；
+- **请求用量**（如输入 `p`、输出 `c`、缓存 `cr` 等）；
+- **任务用量**：通过用量变量读取 `billing_usage_schema` 中声明的维度，例如视频按秒计费时 schema 中会出现 `seconds`，单位为 `second`。
+
+`billing_expr` 是服务端规则，语法、变量与结构可能调整。**客户端不要解析、复算或据此向用户承诺金额**；可以把它仅当作“这是表达式计价模型”的标志，并把 `billing_usage_schema` 与 `billing_usage_examples` 用于展示计费维度。
+
+### 按次、按秒与插件变体
+
+- 按次模型通常表现为 `quota_type: 1` 与 `model_price`，适合“成功一次收一次”的固定价任务。
+- 按秒模型常见于视频任务，表达式读取 `seconds` 等用量；`seconds` 的上下限与取值范围由具体模型及插件决定，以对应接口文档为准。
+- 一个模型可能带有 `billing_plugin_variants`：同一模型在不同任务插件或渠道下，计费规则可能不同。出现该字段时，模型级 `billing_expr` 不一定覆盖所有插件；界面如需展示具体价格，应提示“以实际调用渠道与账单为准”。
+
+:::caution[不要用客户端公式对账]
+无论哪种模式，客户端都只适合做**展示与选型**。表达式、分组倍率、强制价、未来新增的计费维度都可能调整；对账与扣费纠纷请以控制台账单与服务端记录为准。
+:::
+
+## 用于动态选择与展示模型
+
+建议按下面的顺序使用这份数据：
+
+1. **确定可见分组**：读取 `usable_group`；再把每个模型的 `enable_groups` 与你实际使用的 Key 分组（或 Auto 分组范围）取交集。
+2. **匹配端点能力**：检查 `supported_endpoint_types` 是否包含目标端点的类型，例如文本对话对应 `openai` / `anthropic`，视频对应 `openai-video`。
+3. **按需排序**：可以参考 `model_order`（模型广场的推荐与用量排序）、`defaults`，或结合 `tags`、`context_length`、模态字段做业务筛选。不要写死模型清单。
+4. **展示价格信息**：优先展示服务端给出的 `original_price`（若 `original_price_settings.enabled`）、`group_ratio`、计费模式与计费维度；明确标注“以实际账单为准”。不要自行复算表达式或倍率作为收费依据。
+5. **短周期刷新**：响应为 `no-store`，服务端缓存约每分钟更新。请在页面打开时或按分钟级周期重新拉取，并对请求失败保留上一次结果同时提示“价格可能已过期”。
+6. **容错解析**：`description`、`billing_mode`、`billing_expr`、`billing_usage_schema`、`original_price` 等均为可选字段；新增字段也要能安全忽略。
+
+## 示例
+
+### Python：按可见分组筛选
+
+```python title="拉取定价并按分组与端点筛选（服务端运行）"
+import requests
+
+PRICING_URL = "https://25y.si/api/pricing"
+
+resp = requests.get(PRICING_URL, timeout=20)
+resp.raise_for_status()
+pricing = resp.json()
+
+usable = pricing.get("usable_group", {})
+models = []
+for item in pricing.get("data", []):
+    groups = [g for g in item.get("enable_groups", []) if g in usable]
+    if not groups:
+        continue
+    models.append(
+        {
+            "id": item["model_name"],
+            "groups": groups,
+            "endpoints": item.get("supported_endpoint_types") or [],
+            "billing_mode": item.get("billing_mode") or "未标注（传统模式）",
+            "description": item.get("description", ""),
+        }
+    )
+
+chat_models = [m for m in models if "openai" in m["endpoints"]]
+video_models = [m for m in models if "openai-video" in m["endpoints"]]
+print(f"可见模型 {len(models)} 个；openai {len(chat_models)} 个；openai-video {len(video_models)} 个")
+for m in video_models:
+    print(m["id"], m["groups"], m["billing_mode"])
+```
+
+### JavaScript：在服务端按可用分组过滤
+
+以下示例适用于 Node.js 18+ 或其它带 `fetch` 的服务端运行时。**不要把它直接放进浏览器跨域调用**；浏览器页面应请求你自己的同源接口，由该接口转发定价数据。
+
+```javascript title="Node.js 18+"
+const res = await fetch("https://25y.si/api/pricing");
+if (!res.ok) throw new Error(`定价接口返回 HTTP ${res.status}`);
+const pricing = await res.json();
+
+const usable = new Set(Object.keys(pricing.usable_group ?? {}));
+const models = (pricing.data ?? []).filter((m) =>
+  (m.enable_groups ?? []).some((g) => usable.has(g))
+);
+
+console.log(`可见模型 ${models.length} 个`);
+for (const m of models) {
+  console.log(m.model_name, m.supported_endpoint_types ?? []);
+}
+```
+
+### 查看某个分组下的可用模型
+
+```python title="按分组名筛选"
+import requests
+
+GROUP = "你的分组名"  # 例如 Key 所属分组；分组会动态变化，请勿写死
+
+resp = requests.get("https://25y.si/api/pricing", timeout=20)
+resp.raise_for_status()
+pricing = resp.json()
+for item in pricing.get("data", []):
+    if GROUP in item.get("enable_groups", []):
+        print(item["model_name"], item.get("tags"), item.get("original_price"))
+```
+
+## 错误与注意事项
+
+| 现象 | 可能原因 | 处理方式 |
+| --- | --- | --- |
+| HTTP 403，`{"success":false,"message":"pricing is disabled"}` | 站点关闭了公开定价模块。 | 不要重试；到[模型广场](https://25y.si/pricing)或控制台查看，或联系站点管理员。 |
+| HTTP 429 | 触发全局 API 限流。 | 按 `Retry-After`（如有）退避重试，降低刷新频率，由服务端统一拉取并缓存片刻。 |
+| HTTP 5xx / 返回 HTML 或非 JSON | 网关或 CDN 临时故障。 | 视为临时失败，退避重试；保留上一次成功结果并标注可能已过期。 |
+| `data` 为空 | 当前访问范围没有可见模型或分组。 | 登录控制台或检查站点是否在维护；不要假设有固定的模型数量。 |
+| 同一个模型在不同时间字段不同 | 价格、分组、评分或计费表达式调整。 | 每次刷新以响应为准；不要写死价格、倍率或模型清单。 |
+
+:::note[后台管理 API 不在公开文档范围]
+定价配置、模型元数据维护、渠道与用户管理等后台管理 API 仅面向管理员，需要控制台管理权限，不在公开文档范围内，也不应使用 API Key 调用。公开文档只说明上面的只读定价数据接口。
+:::
+
+## 相关文档
+
+- [模型列表](/api/models/list-models/)：查询某个 API Key 当前真正可调用的模型。
+- [模型与分组](/start/models-and-groups/)：理解分组、Auto 分组与模型可见范围。
+- [视频任务](/guide/video-tasks/)：通过 `/v1/videos` 使用视频模型。
+- [官链视频完整示例](/cookbook/video-official-link/)：用 `requests` 完成提交、轮询与下载。
