@@ -94,7 +94,7 @@ curl -sS https://25y.si/v1/videos \\
 | `doubao-seedance-2-6-jr` | Seedance 2.6 | 720p；5–30 秒 | 按秒：0.35 元/秒 | 最多 30 张参考图、10 段参考音频；比例 16:9、9:16 |
 | `kling-4.5-yb` | 可灵 4.5 | 480p；3–45 秒 | 按秒：0.20 元/秒 | 支持首帧、首尾帧；比例 16:9、9:16 |
 | `kling-4.0-flash-kk` | 可灵 4.0 Flash | 720p；固定 5 秒 | 按次：0.85 元/次 | 最多 10 张参考图；比例 16:9、9:16、1:1 |
-| `minimax-h3` | 海螺 3 | 768p；2–15 秒 | 按秒：0.05 元/秒 | 最多 9 张参考图、3 段参考音频；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
+| `minimax-h3-lz` | 海螺 3 | 768p；2–15 秒 | 按秒：0.05 元/秒 | 最多 9 张参考图、3 段参考音频；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
 | `happywan-jr` | HappyWan | 720p；4–45 秒 | 按秒：0.40 元/秒 | 最多 50 张参考图、10 段参考音频；比例 16:9、9:16 |
 | `viduq4-ts` | Vidu Q4 | 720p；4–10 秒 | 按次：0.85 元/次 | 最多 10 张参考图、3 段参考音频；比例 9:16、16:9 |
 | `wan3.0-video-jr` | Wan 3.0 | 720p / 1080p；5–30 秒 | 按次：6.25 元/次 | 最多 10 张参考图、5 段参考视频、5 段参考音频；比例 16:9、9:16 |
@@ -104,7 +104,7 @@ curl -sS https://25y.si/v1/videos \\
 
 ### 参数与计费规则
 
-- **按秒模型**（`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`、`doubao-seedance-2-6-flash-ts`、`doubao-seedance-2-6-jr`、`kling-4.5-yb`、`minimax-h3`、`happywan-jr`）：`seconds` 必须是上表范围内的整数；缺失、传小数或越界会在提交阶段返回 400，不会创建任务。
+- **按秒模型**（`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`、`doubao-seedance-2-6-flash-ts`、`doubao-seedance-2-6-jr`、`kling-4.5-yb`、`minimax-h3-lz`、`happywan-jr`）：`seconds` 必须是上表范围内的整数；缺失、传小数或越界会在提交阶段返回 400，不会创建任务。
 - **按分辨率分档计费的三款 Seedance `-mc` 模型**（`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`）：提交时必须显式传入 `resolution`，或传入 `size`（宽高，形如 `720x1280`，按长边归入分辨率档位），二选一；缺失或不支持的分辨率会在提交阶段返回 400 类校验错误。两者同时传入时，必须归一到同一档位。`resolution` 与 `size` 同时决定成片规格和计费档位。
 - **其余按秒模型**：`resolution`、`size` 等字段按渠道原样透传，价格不随分辨率档位变化，单价只由实际秒数决定。
 - **按次固定价模型**（`kling-4.0-flash-kk`、`viduq4-ts`、`wan3.0-video-jr`、`grok-imagine-video-1.5-ts`）：按每次任务请求的固定价计费，价格不随时长变化。`seconds` 可以省略（由渠道使用默认时长），也可以传入上表范围内的整数；`kling-4.0-flash-kk` 固定 5 秒，若传入 `seconds` 必须为 `5`，`viduq4-ts` 为 4–10、`wan3.0-video-jr` 为 5–30、`grok-imagine-video-1.5-ts` 为 6–15 的整数。
