@@ -39,7 +39,7 @@ Content-Type: application/json
 - `model` 必填，且必须属于路径中指定的任务插件所支持的模型；
 - 其余字段由插件定义，可能必填也可能可选。例如视频任务通常提供 `prompt`、时长等参数，音乐或图片任务的字段则各不相同。
 
-下面以当前上架的视频模型 `happywan-720p-ref-gl` 为例。它当前位于 `返官链 视频` 分组，提交时把路径中的 `your-video-plugin-key` 替换为模型实际使用的任务插件 key（以模型页、控制台或错误提示为准，本文不写死具体 key）。如果站点后续调整插件或模型，也请以模型页、模型列表或返回的错误提示为准。
+下面以当前上架的视频模型 `happywan-720p-ref-gl` 为例。它当前位于 `视频 返官链` 分组，提交时把路径中的 `your-video-plugin-key` 替换为模型实际使用的任务插件 key（以模型页、控制台或错误提示为准，本文不写死具体 key）。如果站点后续调整插件或模型，也请以模型页、模型列表或返回的错误提示为准。
 
 ```bash title="提交任务（字段由插件定义）"
 curl -sS -X POST "https://25y.si/v1/tasks/your-video-plugin-key" \
@@ -284,8 +284,8 @@ print("已下载:", artifact["key"], artifact.get("mime_type") or "")
 | --- | --- | --- |
 | 提交入口 | 按请求体中的 `model` 路由到声明 `openai_video` 的任务插件。 | 按路径中的任务插件 key 提交，`model` 必须属于该插件。 |
 | 任务状态 | 小写：`queued`、`in_progress`、`completed`、`failed`。 | 大写：`SUBMITTED`、`QUEUED`、`IN_PROGRESS`、`SUCCESS`、`FAILURE`。 |
-| 结果获取 | 完成响应顶层可能带 `url`、`video_url`（仅官链插件）；否则用 `/v1/videos/{id}/content` 下载。 | 查询接口不返回文件；成功后通过 `artifacts[].content_url` 下载，支持 Range。 |
-| 适用场景 | OpenAI 兼容视频客户端、视频生成任务，尤其是需要读取官方直链的官链模型。 | 专用协议未覆盖的插件任务、音频/图片/多文件产物，或需要显式产物列表与分段下载的场景。 |
+| 结果获取 | 完成响应顶层可能带 `url`、`video_url`（`视频 返官链` 的 `-gl` 官链模型，以及 `视频生成` 中三款 Seedance `-mc` 模型在渠道返回官方地址时条件携带，不保证每次）；否则用 `/v1/videos/{id}/content` 下载。 | 查询接口不返回文件；成功后通过 `artifacts[].content_url` 下载，支持 Range。 |
+| 适用场景 | OpenAI 兼容视频客户端、视频生成任务，尤其是需要读取官方直链的官链模型或 `视频生成` 中的视频模型。 | 专用协议未覆盖的插件任务、音频/图片/多文件产物，或需要显式产物列表与分段下载的场景。 |
 
 两条链路底层使用同一套任务记录与任务 ID：一个视频任务也可以用 `GET /v1/tasks/{task_id}` 查看大写状态；若该插件支持产物列表，还能通过产物接口获取 `content_url`。但它们的响应结构与状态命名不同，不要用同一套解析逻辑混用。
 

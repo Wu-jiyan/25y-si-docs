@@ -113,6 +113,10 @@ curl -sS https://25y.si/api/pricing -o pricing.json
 `expr` 所表示官方价的金额单位由 `currency` 决定（例如 `CNY` 为人民币元），只用于原价与折扣参考，不参与扣费；`expr` 的语法与变量可能调整，客户端不要解析或复算，金额与展示以服务端为准。真实响应中的 `original_price` 可能只带固定字段，也可能只带 `expr`，请按可选字段做容错处理。
 :::
 
+:::caution[并非每个模型都有 `original_price`]
+`original_price` 是可选展示字段，官方参考价仅用于原价与折扣参考、不参与扣费，也不代表每个模型都配置了它。当前 `视频生成` 分组中按次固定价售卖的 `vidu-q4-ts`、`wan3.0-jr`、`grok1.5-ts`，模型官方按秒或变动规则计费，与本站的按次固定价没有可直接对照的官方按次标价，因此这些模型的 `original_price` 有意留空，不是漏配。客户端应把缺省当作“无官方参考价”，界面可显示“无官方参考价”或直接省略，不要自行推算、套用其他模型价格或编造官方价。
+:::
+
 ### 标识、展示与能力
 
 | 字段 | 类型 | 说明 |
@@ -212,7 +216,7 @@ curl -sS https://25y.si/api/pricing -o pricing.json
 1. **确定可见分组**：读取 `usable_group`；再把每个模型的 `enable_groups` 与你实际使用的 Key 分组（或 Auto 分组范围）取交集。
 2. **匹配端点能力**：检查 `supported_endpoint_types` 是否包含目标端点的类型，例如文本对话对应 `openai` / `anthropic`，视频对应 `openai-video`。
 3. **按需排序**：可以参考 `model_order`（模型广场的推荐与用量排序）、`defaults`，或结合 `tags`、`context_length`、模态字段做业务筛选。不要写死模型清单。
-4. **展示价格信息**：若 `original_price_settings.enabled`，展示服务端提供的 `original_price` 官方价展示信息，以及 `group_ratio`、计费模式与计费维度，并明确标注“以实际账单为准”。配置了 `expr` 时，仅将其用于多档、按次或按秒等官方价展示，不要解析或复算 `expr`，也不要自行复算表达式或倍率作为收费依据；金额与展示以服务端为准。
+4. **展示价格信息**：若 `original_price_settings.enabled`，展示服务端提供的 `original_price` 官方价展示信息，以及 `group_ratio`、计费模式与计费维度，并明确标注“以实际账单为准”。配置了 `expr` 时，仅将其用于多档、按次或按秒等官方价展示，不要解析或复算 `expr`，也不要自行复算表达式或倍率作为收费依据；金额与展示以服务端为准。模型未提供 `original_price` 时，界面应显示“无官方参考价”或省略，不要当作 0 元或自行补算。
 5. **短周期刷新**：响应为 `no-store`，服务端缓存约每分钟更新。请在页面打开时或按分钟级周期重新拉取，并对请求失败保留上一次结果同时提示“价格可能已过期”。
 6. **容错解析**：`description`、`billing_mode`、`billing_expr`、`billing_usage_schema`、`original_price` 等均为可选字段；新增字段也要能安全忽略。
 

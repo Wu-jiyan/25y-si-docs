@@ -1,13 +1,13 @@
 ---
 title: 查询视频任务
-description: 使用 GET /v1/videos/{task_id} 轮询视频生成任务，了解 queued、in_progress、completed、failed 状态、响应字段、官链模型特有的 url/video_url、轮询频率与过期处理。
+description: 使用 GET /v1/videos/{task_id} 轮询视频生成任务，了解 queued、in_progress、completed、failed 状态、响应字段、官链模型及部分视频生成模型条件返回的 url/video_url、轮询频率与过期处理。
 sidebar:
   order: 2
 ---
 
 `GET https://25y.si/v1/videos/{task_id}`
 
-查询视频生成任务的状态与结果。提交任务后，使用[创建视频](/api/video/create/)返回的任务 ID 轮询本接口，直到 `status` 变为 `completed` 或 `failed`。任务完成后，官链模型的响应可能包含官方直链 `url`/`video_url`；其他模型使用 [`/content`](/api/video/content/) 下载成片。
+查询视频生成任务的状态与结果。提交任务后，使用[创建视频](/api/video/create/)返回的任务 ID 轮询本接口，直到 `status` 变为 `completed` 或 `failed`。任务完成后，`视频 返官链` 的 `-gl` 官链模型以及 `视频生成` 中三款 Seedance `-mc` 模型的响应在渠道返回官方地址时可能包含官方直链 `url`/`video_url`（后者不保证每次）；其余模型不保证，使用 [`/content`](/api/video/content/) 下载成片。
 
 | 项目 | 值 |
 | --- | --- |
@@ -43,7 +43,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 | --- | --- | --- |
 | `queued` | 任务已受理，正在等待渠道调度。 | 继续轮询，不需要修改参数。 |
 | `in_progress` | 渠道正在生成。 | 继续轮询；`progress` 仅作展示，不代表结果已可用。 |
-| `completed` | 任务成功完成，成片已生成。 | 读取 `url`/`video_url`（仅官链模型可能返回）直接下载，或请求 `/content` 下载。 |
+| `completed` | 任务成功完成，成片已生成。 | 读取 `url`/`video_url`（官链模型及部分渠道可能返回）直接下载，或请求 `/content` 下载。 |
 | `failed` | 任务失败或超时。 | 停止轮询，查看 `error` 与失败原因，不要自动重复提交同一请求。 |
 
 可能出现的其他状态值或未知状态：个别插件/渠道可能暂时返回其它中间值或 `unknown`。客户端应以 `completed` 和 `failed` 为终态判断依据，遇到未知值不要直接视为成功，继续有限轮询或在超时后核对控制台。
@@ -63,16 +63,16 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 | `completed_at` | integer | 任务完成时间（Unix 秒）；任务完成时出现，未完成时通常不存在。 |
 | `seconds` | string | 可选。部分插件会在结果中返回成片时长（字符串形式）；不是所有模型都会返回，字段类型也可能与请求中的数值不同。 |
 | `error` | object | 任务失败时可能出现，包含 `code` 与 `message`。不同模型/渠道给出的文案可能不同；部分失败可能仅体现为 `status: "failed"`。不要仅凭固定文案做逻辑判断。 |
-| `url` | string | **可选，仅官链模型/渠道可能返回**。任务完成后的官方签名直链；普通模型不保证存在。 |
-| `video_url` | string | **可选，仅官链模型/渠道可能返回**。与 `url` 通常相同；两者可能同时存在，也可能只出现其中一个。 |
+| `url` | string | **可选，仅官链模型/部分渠道可能返回**。任务完成后的官方签名直链；普通模型不保证存在。 |
+| `video_url` | string | **可选，仅官链模型/部分渠道可能返回**。与 `url` 通常相同；两者可能同时存在，也可能只出现其中一个。 |
 
 其他扩展字段（例如个别插件返回的 `size`、`metadata`、`expires_at` 等）是否出现取决于模型/插件与渠道；它们不是所有视频模型的统一字段，客户端应忽略未知字段并容忍缺失字段。
 
 ### 官链字段说明
 
-`url` 与 `video_url` 是 `-gl` 官链模型在任务完成后返回在响应顶层的官方签名直链，属于渠道级扩展，不属于 OpenAI Video 协议标准字段：
+`url` 与 `video_url` 是官链模型在任务完成后返回在响应顶层的官方签名直链，属于渠道级扩展，不属于 OpenAI Video 协议标准字段。`视频 返官链` 的 8 个 `-gl` 官链模型在渠道返回官方地址时才会提供；`视频生成` 中的 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 在渠道返回官方地址时也可能携带，但不保证每次；其余 `视频生成` 模型不保证：
 
-- 只有官链模型/渠道且渠道返回时才会出现；其他视频模型完成时可能没有任何 URL 字段，这是正常情况；
+- 只有上述模型且渠道返回官方地址时才会出现；其他视频模型完成时可能没有任何 URL 字段，这是正常情况；
 - 两个字段通常指向同一条链接，代码应取非空的那个：`info.get("url") or info.get("video_url")`；
 - 链接的域名由渠道决定（常见示例形如 `*.example.com` 子域名，但不是固定承诺），带有签名并可能很快过期；
 - 拿到后请尽快下载并转存，不要把链接长期暴露或写入日志；直接下载时**不要携带本站 API Key**；
@@ -121,7 +121,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 }
 ```
 
-普通模型或非官链渠道完成时，响应通常没有 `url`/`video_url`；此时应直接请求 `/v1/videos/{task_id}/content` 获取成片。
+其余模型或渠道未返回官方地址时，响应通常没有 `url`/`video_url`；此时应直接请求 `/v1/videos/{task_id}/content` 获取成片。
 
 ```json title="failed（示意）"
 {

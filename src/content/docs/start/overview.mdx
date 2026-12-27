@@ -50,7 +50,7 @@ sidebar:
 | 文本对话、推理、流式输出 | [Chat Completions](/api/text/chat-completions/)、[Responses API](/api/text/responses/)、[流式响应](/guide/streaming/) | 先用 `GET /v1/models` 确认当前 Key 可用的模型，再把模型 ID 填入请求的 `model` 字段。工具调用与多模态输入分别见[工具调用](/guide/tool-calling/)、[多模态](/guide/multimodal/)。 |
 | 生成或编辑图片 | [图像生成](/api/image/generations/)、[图像编辑](/api/image/edits/) | 是否有可用的图片模型取决于分组与站点上架情况，模型需支持 `image-generation` 端点。 |
 | 语音合成、转写、翻译 | [语音合成](/api/audio/speech/)、[语音转写](/api/audio/transcriptions/)、[语音翻译](/api/audio/translations/) | 可用模型取决于分组与渠道；不要把 DeepSeek 专用 TTS/ASR 当作这些 OpenAI 兼容接口下的模型名。 |
-| 生成视频、轮询任务、取回成片 | [创建视频任务](/api/video/create/)、[查询视频任务](/api/video/status/)、[获取视频内容](/api/video/content/)、[视频任务指南](/guide/video-tasks/) | 视频是异步任务；`POST /v1/videos` 返回任务 ID，轮询到 `status` 为 `completed` 后再取成片。 |
+| 生成视频、轮询任务、取回成片 | [创建视频任务](/api/video/create/)、[查询视频任务](/api/video/status/)、[获取视频内容](/api/video/content/)、[视频任务指南](/guide/video-tasks/) | 视频是异步任务；`POST /v1/videos` 返回任务 ID，轮询到 `status` 为 `completed` 后再取成片。视频模型位于 `视频 返官链`（8 个 `-gl` 官链模型）与 `视频生成`（12 款模型）两个分组，完整清单见[视频任务指南](/guide/video-tasks/)。 |
 | 使用搜索或网页抓取工具 | [DeepSeek 搜索](/api/tools/deepseek-search/)、[DeepSeek 抓取](/api/tools/deepseek-fetch/)、[Alpha Search](/api/tools/alpha-search/) | `tools/search` 与 `tools/fetch` 受渠道能力限制，并非所有分组都可用；详见各页的可用性说明。 |
 | 跑音乐、图片批处理等长任务 | [异步任务与产物](/api/tasks/tasks/) | 按任务插件 key 提交，再按任务 ID 轮询并下载产物；使用通用 `/v1/tasks` 接口或各插件声明的专用路由。 |
 | 查模型、分组与价格 | [模型与分组](/start/models-and-groups/)、[模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/) | `GET /v1/models` 按当前 Key 返回可用集合；`GET /api/pricing` 是公开定价数据，两者用途不同。 |
@@ -61,18 +61,19 @@ sidebar:
 
 ## 官方直链视频
 
-视频任务除了通过网关内容地址 `GET /v1/videos/{id}/content` 取回成片，还可以由官链渠道直接给出模型提供方的官方下载链接。当前这项能力由 **官链视频渠道（官链插件）**提供，当前 8 个 `-gl` 模型均位于 `返官链 视频` 分组：
+视频任务除了通过网关内容地址 `GET /v1/videos/{id}/content` 取回成片，还可以由官链渠道直接给出模型提供方的官方下载链接。当前视频模型分布在两个分组：`视频 返官链`（8 个 `-gl` 官链模型）与 `视频生成`（12 款多渠道视频模型）。调用某个视频模型时，Key 需要属于该模型所在的分组，或 Auto 列表包含对应分组；两个分组的 Key 不能混用（除非 Auto 列表同时包含两者）。
 
-- 对 **`-gl` 视频模型**，任务完成后的 `GET /v1/videos/{id}` 响应顶层会带有 `url` 与 `video_url`（可选字段），可直接下载成片；`/content` 仍可代理下载。
+- 对 **`视频 返官链` 的 `-gl` 视频模型**，任务完成后的 `GET /v1/videos/{id}` 响应顶层会带有 `url` 与 `video_url`（可选字段），可直接下载成片；`/content` 仍可代理下载。
+- `视频生成` 分组中的 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 三款在渠道返回官方地址时也可能携带 `url` / `video_url`，但不保证每次调用都有；`视频生成` 的其余模型不保证官方直链。它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中。
 - `POST /v1/videos` 创建阶段仍然只返回任务 ID 等任务信息，不会在创建响应里直接给出成片链接。
-- 这是 **`-gl` 模型/该渠道特有的能力**，不是所有视频模型的统一契约；其他视频模型可能没有这两个字段，非官链场景也可能不返回。实际字段与可用性以模型说明和真实响应为准。
+- 官链是**渠道级可选能力**，不是所有视频模型的统一契约；即使模型支持，渠道未返回时也可能没有这两个字段。实际字段与可用性以模型说明和真实响应为准，缺失时统一用 `/content` 兜底。
 - 官链可能带有签名与时效参数，请按敏感信息处理并尽快下载；当 `url`/`video_url` 缺失或失效时，使用 `/v1/videos/{id}/content` 兜底。
 
-完整流程与字段说明见[官链视频指南](/guide/official-video-link/)和[官链视频完整示例](/cookbook/video-official-link/)。
+完整流程与字段说明见[官链视频指南](/guide/official-video-link/)和[官链视频完整示例](/cookbook/video-official-link/)；`视频生成` 12 款模型的清单、参数与计费见[视频任务指南](/guide/video-tasks/)。`视频 返官链` 的 8 个 `-gl` 模型要求分组为 `视频 返官链` 或 Auto 列表包含该分组的 Key；`视频生成` 的 12 款模型要求分组为 `视频生成` 或 Auto 列表包含该分组的 Key。
 
 ## 接下来读什么
 
-1. [快速开始](/start/quickstart/)：创建 API Key，完成第一次对话调用和第一个官链视频任务。
+1. [快速开始](/start/quickstart/)：创建 API Key，完成第一次对话调用，并跑通官链视频与 `视频生成` 分组的最小视频示例。
 2. [鉴权与 API Key](/start/authentication/)：Key 放在哪里、状态与限制、401 与 403 怎么查。
 3. [模型与分组](/start/models-and-groups/)：为什么同一个模型在有的 Key 下调不通，以及定价页与公开定价数据怎么读。
 4. [错误响应与限流](/start/errors-and-rate-limits/)：错误结构、常见状态码、退避与重试边界。

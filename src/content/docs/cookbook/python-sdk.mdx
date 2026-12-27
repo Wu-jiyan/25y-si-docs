@@ -8,9 +8,9 @@ sidebar:
 本页提供两个可复制的 Python 脚本：
 
 1. **对话脚本**：OpenAI SDK 配置、非流式 Chat Completions、流式 Chat Completions 与错误诊断。
-2. **视频短例**：用 `requests` 提交视频任务、轮询状态，并在 `completed` 时读取官链。完整的官链下载、兜底与超时处理见[官链视频完整示例](/cookbook/video-official-link/)。
+2. **视频短例**：用 `requests` 提交视频任务、轮询状态，并在 `completed` 时读取可选的官链字段 `url` / `video_url`。完整的官链下载、兜底与超时处理见[官链视频完整示例](/cookbook/video-official-link/)。
 
-两个脚本通常需要不同的 Key：对话脚本的 Key 要能调用目标文本模型，视频脚本的 Key 必须能调用 `返官链 视频` 分组里的模型。先把它们放进环境变量，不要把 Key 写进代码或提交到仓库。
+两个脚本通常需要不同的 Key：对话脚本的 Key 要能调用目标文本模型，视频脚本的 Key 必须能调用目标视频模型所在的分组（`视频 返官链` 或 `视频生成`，或 Auto 列表包含对应分组）。先把它们放进环境变量，不要把 Key 写进代码或提交到仓库。
 
 ## 安装依赖与环境变量
 
@@ -23,8 +23,8 @@ pip install -U openai requests
 | `SI_API_KEY` | 对话脚本 | 运行对话脚本时必填；控制台创建的 `sk-...` Key，所属分组要包含 `SI_MODEL`。 |
 | `SI_MODEL` | 对话脚本 | 选填，默认示例 `deepseek-v4.1-flash-1214`；建议显式设为 `GET /v1/models` 中当前可用的模型 ID。 |
 | `SI_BASE_URL` | 两个脚本 | 选填，默认 `https://25y.si/v1`；备用入口为 `https://ai.idcidiot.com/v1`。 |
-| `SI_VIDEO_API_KEY` | 视频脚本 | 运行视频脚本时必填；必须是一把能调用视频模型的 Key，通常是 `返官链 视频` 分组 Key，或 Auto 列表含 `返官链 视频` 的 Key。 |
-| `SI_VIDEO_MODEL` | 视频脚本 | 选填，默认示例 `happywan-720p-ref-gl`；当前 `返官链 视频` 分组已上架 8 个 `-gl` 模型（完整名单与 `seconds` 范围见[官链视频说明](/guide/official-video-link/)），实际可选以模型列表与定价为准。 |
+| `SI_VIDEO_API_KEY` | 视频脚本 | 运行视频脚本时必填；必须是一把能调用目标视频模型的 Key：调用 `视频 返官链` 的模型需要该分组 Key（或 Auto 列表含 `视频 返官链`），调用 `视频生成` 的模型需要 `视频生成` 分组 Key（或 Auto 列表含 `视频生成`）。 |
+| `SI_VIDEO_MODEL` | 视频脚本 | 选填，默认示例 `happywan-720p-ref-gl`（`视频 返官链` 分组）；`视频 返官链` 已上架 8 个 `-gl` 模型，`视频生成` 已上架 12 款模型（完整名单与 `seconds`、`resolution`/`size` 约束见[视频任务指南](/guide/video-tasks/)），实际可选以模型列表与定价为准。 |
 
 ```bash
 export SI_API_KEY="sk-..."
@@ -33,7 +33,7 @@ export SI_VIDEO_API_KEY="sk-..."             # 需要能调用视频模型；可
 ```
 
 :::caution[模型名与时长参数会变化]
-示例中的 `deepseek-v4.1-flash-1214`、`happywan-720p-ref-gl` 只用于演示，可能调整或下架；`happywan-720p-ref-gl` 当前要求 `seconds` 为 4–45 的整数。当前 8 个 `-gl` 模型同样走 `/v1/videos` 流程，但 `seconds` 范围（Seedance 2.0 三款 4–15，`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`muse2.0-gl` 4–30，`happywan-720p-ref-gl` 4–45；按次模型 `seedance2.6-flash-720p-ref-call-gl` 支持省略 `seconds`，传入时为 4–30 的整数）、输入素材与按秒或按次计费以对应模型说明和定价为准。调用前请用 `GET /v1/models` 与[模型广场](https://25y.si/pricing)确认。
+示例中的 `deepseek-v4.1-flash-1214`、`happywan-720p-ref-gl` 只用于演示，可能调整或下架；`happywan-720p-ref-gl` 当前要求 `seconds` 为 4–45 的整数。`视频 返官链` 的 8 个 `-gl` 模型与 `视频生成` 的 12 款模型都走 `/v1/videos` 流程，但 `seconds`、`resolution`/`size`、输入素材与按秒或按次计费各不相同，详见[视频任务指南](/guide/video-tasks/)。调用前请用 `GET /v1/models` 与[模型广场](https://25y.si/pricing)确认。
 :::
 
 ## 完整示例：对话（非流式、流式与错误处理）
@@ -199,7 +199,7 @@ python python_sdk_demo.py
 
 ## 短例：用 requests 轮询视频并读取官链
 
-视频任务与文本对话通常不在同一个分组，因此这里单独使用 `SI_VIDEO_API_KEY`。脚本只演示提交、轮询和在 `completed` 时读取顶层 `url` / `video_url`；**官链字段只由 `-gl` 模型/该渠道提供**，其他视频模型可能没有，需要回退到 `/v1/videos/{id}/content`；是否返回以实际响应为准。完整下载、官链失效兜底与参数说明见[官链视频完整示例](/cookbook/video-official-link/)。
+视频任务与文本对话通常不在同一个分组，因此这里单独使用 `SI_VIDEO_API_KEY`。脚本只演示提交、轮询和在 `completed` 时读取顶层 `url` / `video_url`。官链字段是**可选字段**：`视频 返官链` 的 `-gl` 官链模型在渠道返回官方地址时才会出现；`视频生成` 中的 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 在渠道返回官方地址时也可能携带，但不保证每次；其他视频模型不保证，需要回退到 `/v1/videos/{id}/content`。是否返回以实际响应为准。完整下载、官链失效兜底与参数说明见[官链视频完整示例](/cookbook/video-official-link/)。
 
 ```python title="video_demo.py"
 """二五云SI · 用 requests 提交视频任务、轮询并读取官链（短例）。"""
@@ -211,7 +211,7 @@ import requests
 
 BASE = os.environ.get("SI_BASE_URL", "https://25y.si/v1")
 API_KEY = os.environ.get("SI_VIDEO_API_KEY")
-MODEL = os.environ.get("SI_VIDEO_MODEL", "happywan-720p-ref-gl")  # 示例 -gl 模型（分组：「返官链 视频」），以实际可用为准
+MODEL = os.environ.get("SI_VIDEO_MODEL", "happywan-720p-ref-gl")  # 示例 -gl 模型（分组：「视频 返官链」）；换用视频生成模型时请同时换 Key 并调整 seconds 等字段
 
 
 def main() -> None:
@@ -248,8 +248,8 @@ def main() -> None:
         print(status, info.get("progress"))
 
         if status == "completed":
-            # 仅 -gl 模型/该渠道在 completed 时返回顶层 url 与 video_url。
-            # 其他视频模型可能没有这两个字段，缺失时改用 /v1/videos/{id}/content。
+            # 官链字段可选：视频 返官链 的 -gl 模型，以及视频生成 中三款 Seedance -mc 模型在渠道返回时可能携带。
+            # 其他视频模型不保证；缺失时改用 /v1/videos/{id}/content。
             direct_url = info.get("url") or info.get("video_url")
             if direct_url:
                 print("官方直链:", direct_url)
@@ -275,13 +275,14 @@ if __name__ == "__main__":
 运行：
 
 ```bash
-export SI_VIDEO_API_KEY="sk-..."   # 分组为「返官链 视频」，或 Auto 列表包含「返官链 视频」的 Key
+export SI_VIDEO_API_KEY="sk-..."   # 分组为「视频 返官链」或「视频生成」（与 SI_VIDEO_MODEL 所在分组一致），或 Auto 列表包含对应分组的 Key
 python video_demo.py
 ```
 
 要点：
 
 - `POST /v1/videos` 只返回任务信息（如 `id`、`status: "queued"`），不会直接返回成片。
-- 轮询到 `completed` 后，优先读取顶层 `url` / `video_url`；它们是**可选字段**，只在 `-gl` 模型/渠道出现，其他视频模型可能没有，需要走 `/v1/videos/{id}/content`。实际字段以模型说明和真实响应为准。
+- 轮询到 `completed` 后，优先读取顶层 `url` / `video_url`；它们是**可选字段**，只在 `-gl` 官链模型（`视频 返官链`）以及 `视频生成` 中三款 Seedance 模型（`seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc`）渠道返回官方地址时可能携带，其余模型不保证，缺失时需要走 `/v1/videos/{id}/content`。实际字段以模型说明和真实响应为准。
 - 官链可能带签名和时效，不要长期缓存；下载官链时不要带本站的 `Authorization` 头，避免泄漏 Key。
+- 若把 `SI_VIDEO_MODEL` 换成 `视频生成` 的模型，需同时换用对应分组的 Key，并按[视频任务指南](/guide/video-tasks/)的模型一览调整 `seconds`、`resolution`/`size` 等字段；脚本中的 `"seconds": 4` 仅适用于默认示例 `happywan-720p-ref-gl`。
 - 提交视频任务不是幂等操作：超时或失败时不要直接循环重提，先查任务状态或控制台日志。更多细节见[视频任务指南](/guide/video-tasks/)、[官链视频指南](/guide/official-video-link/)、[创建视频任务](/api/video/create/)、[查询视频任务](/api/video/status/)、[获取视频内容](/api/video/content/)。
