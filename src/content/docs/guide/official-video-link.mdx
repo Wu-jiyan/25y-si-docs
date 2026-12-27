@@ -24,26 +24,26 @@ sidebar:
 
 官链能力主要由 **`视频 返官链` 分组中带 `-gl` 后缀的视频模型**提供。当前该分组已上架 **8 个 `-gl` 模型**（当前 `/api/pricing` 中该分组的 `group_ratio` 为 `1`，`group_meta` badge 为 `按秒/按条`，`usable_group` 说明为「官渠返官链！ 视频生成 按秒/按条计费」）：
 
-- `seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`（Seedance 2.0 三款，4–15 秒，按秒计费）
-- `seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`muse2.0-gl`（4–30 秒，按秒计费）
-- `seedance2.6-flash-720p-ref-call-gl`（4–30 秒，按次固定价，支持省略 `seconds`；若传入需为 4–30 的整数）
+- `doubao-seedance-2-0-720p-ref-gl`、`doubao-seedance-2-0-fast-720p-ref-gl`、`doubao-seedance-2-0-mini-720p-ref-gl`（Seedance 2.0 三款，4–15 秒，按秒计费）
+- `doubao-seedance-2-5-720p-gl`、`doubao-seedance-2-6-flash-480p-ref-gl`、`muse-video-2.0-gl`（4–30 秒，按秒计费）
+- `doubao-seedance-2-6-flash-720p-ref-call-gl`（4–30 秒，按次固定价，支持省略 `seconds`；若传入需为 4–30 的整数）
 - `happywan-720p-ref-gl`（4–45 秒，按秒计费）
 
-以上模型均走 `/v1/videos`，支持 `openai-video` 端点；官链是 `-gl` 渠道在完成响应顶层返回的 `url` / `video_url`，`/content` 仍可代理下载。除按次的 `seedance2.6-flash-720p-ref-call-gl` 可省略 `seconds` 外，其余按秒模型都必须显式传入整数 `seconds`（范围见上），以对应模型说明和插件为准。实际可见性与分组请以实时[模型列表](/api/models/list-models/)、`/api/pricing` 和模型页为准。本页示例使用 `happywan-720p-ref-gl`。
+以上模型均走 `/v1/videos`，支持 `openai-video` 端点；官链是 `-gl` 渠道在完成响应顶层返回的 `url` / `video_url`，`/content` 仍可代理下载。除按次的 `doubao-seedance-2-6-flash-720p-ref-call-gl` 可省略 `seconds` 外，其余按秒模型都必须显式传入整数 `seconds`（范围见上），以对应模型说明和插件为准。实际可见性与分组请以实时[模型列表](/api/models/list-models/)、`/api/pricing` 和模型页为准。本页示例使用 `happywan-720p-ref-gl`。
 
-`视频 返官链` 是专用的官链视频分组：调用上述模型需要一把分组为 `视频 返官链` 的 Key，或一把 `auto` 列表包含 `视频 返官链` 的 Key。另一个视频分组 `视频生成`（`group_ratio` 为 `1`，无 badge，`usable_group` 说明为「多渠道视频生成模型分组」）当前上架 12 款模型；其中 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 三款在渠道返回官方地址时也可能携带 `url` / `video_url`，**属于条件返回、不保证每次调用都有**；它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中。`视频生成` 的其余模型不保证官方直链。`视频生成` 的完整清单、参数与计费差异见[视频任务指南](/guide/video-tasks/)；调用其中模型需要分组为 `视频生成` 的 Key，或 `auto` 列表包含 `视频生成` 的 Key。
+`视频 返官链` 是专用的官链视频分组：调用上述模型需要一把分组为 `视频 返官链` 的 Key，或一把 `auto` 列表包含 `视频 返官链` 的 Key。另一个视频分组 `视频生成`（`group_ratio` 为 `1`，无 badge，`usable_group` 说明为「多渠道视频生成模型分组」）当前上架 12 款模型；其中 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 三款在渠道返回官方地址时也可能携带 `url` / `video_url`，**属于条件返回、不保证每次调用都有**；它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中。`视频生成` 的其余模型不保证官方直链。`视频生成` 的完整清单、参数与计费差异见[视频任务指南](/guide/video-tasks/)；调用其中模型需要分组为 `视频生成` 的 Key，或 `auto` 列表包含 `视频生成` 的 Key。
 
 `-gl` 只是 `视频 返官链` 分组内命名上的识别特征，上述三款 Seedance 模型则位于 `视频生成`。是否真正返回官链最终取决于**该模型在调用时的实际响应是否包含 `url` 或 `video_url`**；即使属于上述模型，渠道未提供官方地址时也不会有这两个字段，完成响应不保证包含。其余视频模型不保证官方直链。
 
 | 场景 | 完成响应是否可能带 `url`/`video_url` | 取片方式 |
 | --- | --- | --- |
 | `视频 返官链` 的 `-gl` 官链模型，任务 `completed` | 可能返回；`url` 与 `video_url` 通常同时存在且内容相同 | 优先直连官链下载；失败时用 `/content` 兜底 |
-| `视频生成` 的 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc`，任务 `completed` | 渠道返回官方地址时可能携带，不保证每次都有 | 有官链时优先直连下载；缺失或失败时用 `/content` 兜底 |
+| `视频生成` 的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，任务 `completed` | 渠道返回官方地址时可能携带，不保证每次都有 | 有官链时优先直连下载；缺失或失败时用 `/content` 兜底 |
 | 其余视频模型或渠道未返回官方地址 | 不保证，通常没有 | 使用 `GET /v1/videos/{task_id}/content` 代理下载 |
 | 任务仍在 `queued` / `in_progress` | 没有成片链接 | 继续轮询，不要尝试拼接或猜测链接 |
 | 任务 `failed` | 不应有可用成片链接 | 停止轮询，按失败原因处理 |
 
-调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点，并核对 `enable_groups` 是否包含目标模型所在分组（`视频 返官链` 或 `视频生成`）。当前已上架的 8 个 `-gl` 模型均位于 `视频 返官链` 分组且都走 `/v1/videos`；除按次的 `seedance2.6-flash-720p-ref-call-gl` 可省略 `seconds` 外，按秒模型需要显式传入整数 `seconds`：Seedance 2.0 三款 4–15 秒，`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`muse2.0-gl` 4–30 秒，`happywan-720p-ref-gl` 4–45 秒。`视频生成` 的 12 款模型不在 `视频 返官链` 分组中，其中三款 Seedance 模型仅条件返回官链，完整清单与 `seconds`、`resolution`、`size` 约束见[视频任务指南](/guide/video-tasks/)。输入素材与按秒或按次计费差异以对应模型说明和定价为准，不要假设全部相同。
+调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点，并核对 `enable_groups` 是否包含目标模型所在分组（`视频 返官链` 或 `视频生成`）。当前已上架的 8 个 `-gl` 模型均位于 `视频 返官链` 分组且都走 `/v1/videos`；除按次的 `doubao-seedance-2-6-flash-720p-ref-call-gl` 可省略 `seconds` 外，按秒模型需要显式传入整数 `seconds`：Seedance 2.0 三款 4–15 秒，`doubao-seedance-2-5-720p-gl`、`doubao-seedance-2-6-flash-480p-ref-gl`、`muse-video-2.0-gl` 4–30 秒，`happywan-720p-ref-gl` 4–45 秒。`视频生成` 的 12 款模型不在 `视频 返官链` 分组中，其中三款 Seedance 模型仅条件返回官链，完整清单与 `seconds`、`resolution`、`size` 约束见[视频任务指南](/guide/video-tasks/)。输入素材与按秒或按次计费差异以对应模型说明和定价为准，不要假设全部相同。
 
 ## 完整调用流程
 
@@ -231,7 +231,7 @@ curl -L --fail -o fallback-video.mp4 \\
 
 **`视频生成` 里的 Seedance `-mc` 模型一定返回官链吗？**
 
-不保证。`seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 只有渠道返回官方地址时才可能携带 `url`/`video_url`，并非每次调用都有；它们按 `视频生成` 分组售卖，不在专用的 `视频 返官链` 分组中。代码应始终保留 `/content` 兜底。
+不保证。`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 只有渠道返回官方地址时才可能携带 `url`/`video_url`，并非每次调用都有；它们按 `视频生成` 分组售卖，不在专用的 `视频 返官链` 分组中。代码应始终保留 `/content` 兜底。
 
 **`url` 和 `video_url` 应该用哪个？**
 

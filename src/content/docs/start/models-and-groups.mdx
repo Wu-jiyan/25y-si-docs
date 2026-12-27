@@ -119,8 +119,8 @@ curl -sS https://25y.si/v1/models \
 两个常见例子：
 
 - **文本模型**：国模系列模型常出现在 `国模 ...` 分组下，但每个型号具体挂在哪些分组并不相同；以 `/api/pricing` 的 `enable_groups` 与控制台分组下拉为准。不要用同一把只绑定某个分组（或只绑定少数 `auto` 分组）的 Key 去调用不在其中的模型。
-- **官链视频（`视频 返官链`）**：当前 `视频 返官链` 分组已上架 8 个 `-gl` 模型：`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`、`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`seedance2.6-flash-720p-ref-call-gl`、`happywan-720p-ref-gl`、`muse2.0-gl`。调用它们需要一把分组为 `视频 返官链` 的 Key，或一把 `auto` 列表包含 `视频 返官链` 的 Key。具体名单、分组可见性、时长与计费差异以 `/api/pricing`、模型页和[官链视频说明](/guide/official-video-link/)为准。
-- **多渠道视频生成（`视频生成`）**：`视频生成` 分组当前已上架 12 款走 `/v1/videos` 的模型：`seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc`、`seedance2.6-flash-ts`、`seedance2.6-jr`、`kling4.5-yb`、`kling4.0-flash-kk`、`hailuo3-lz`、`happywan-jr`、`vidu-q4-ts`、`wan3.0-jr`、`grok1.5-ts`。调用它们需要一把分组为 `视频生成` 的 Key，或一把 `auto` 列表包含 `视频生成` 的 Key；`auto` 不会自动覆盖所有分组。完整的分辨率、时长、输入素材与计费差异见[视频任务指南](/guide/video-tasks/)中的模型一览。其中 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 仅在渠道返回官方地址时可能条件携带 `url`/`video_url`，不保证每次；它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中。聊天用的 Key 通常不能调用视频模型。
+- **官链视频（`视频 返官链`）**：当前 `视频 返官链` 分组已上架 8 个 `-gl` 模型：`doubao-seedance-2-0-720p-ref-gl`、`doubao-seedance-2-0-fast-720p-ref-gl`、`doubao-seedance-2-0-mini-720p-ref-gl`、`doubao-seedance-2-5-720p-gl`、`doubao-seedance-2-6-flash-480p-ref-gl`、`doubao-seedance-2-6-flash-720p-ref-call-gl`、`happywan-720p-ref-gl`、`muse-video-2.0-gl`。调用它们需要一把分组为 `视频 返官链` 的 Key，或一把 `auto` 列表包含 `视频 返官链` 的 Key。具体名单、分组可见性、时长与计费差异以 `/api/pricing`、模型页和[官链视频说明](/guide/official-video-link/)为准。
+- **多渠道视频生成（`视频生成`）**：`视频生成` 分组当前已上架 12 款走 `/v1/videos` 的模型：`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`、`doubao-seedance-2-6-flash-ts`、`doubao-seedance-2-6-jr`、`kling-4.5-yb`、`kling-4.0-flash-kk`、`minimax-h3`、`happywan-jr`、`viduq4-ts`、`wan3.0-video-jr`、`grok-imagine-video-1.5-ts`。调用它们需要一把分组为 `视频生成` 的 Key，或一把 `auto` 列表包含 `视频生成` 的 Key；`auto` 不会自动覆盖所有分组。完整的分辨率、时长、输入素材与计费差异见[视频任务指南](/guide/video-tasks/)中的模型一览。其中 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 仅在渠道返回官方地址时可能条件携带 `url`/`video_url`，不保证每次；它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中。聊天用的 Key 通常不能调用视频模型。
 
 站点不承诺某个模型在任意分组都可用。某模型在某分组不可用时，即使它在定价页可见于其它分组，也不能通过修改请求体来「切换分组」；请求只会按你手里这把 Key 的分组/ Auto 列表来路由。
 
@@ -149,7 +149,7 @@ curl -sS https://25y.si/v1/models \
 
 站内实际扣费由服务端按模型定价配置（倍率、固定价或表达式）与分组规则（分组倍率、可能的强制价或附加规则）结合最终实际用量结算。由于币种换算、时段、阶梯与分组规则都可能不同，**官方参考价的折扣只作选型参考，不是固定报价**；实际费用以服务端结算与账单为准。价格随时可能调整，请不要在代码或文档里写死具体价格。
 
-`original_price` 是可选展示字段，并非每个模型都配置了官方参考价。例如 `视频生成` 分组中按次固定价售卖的 `vidu-q4-ts`、`wan3.0-jr`、`grok1.5-ts`，模型提供方按秒或变动规则计费，与本站的按次固定价没有可直接对照的官方按次标价，因此这些模型的 `original_price` 有意留空，并不是漏配，也不应自行套用其他模型价格或编造一个官方价。客户端应把该字段缺省当作“无官方参考价”处理。
+`original_price` 是可选展示字段，并非每个模型都配置了官方参考价。例如 `视频生成` 分组中按次固定价售卖的 `viduq4-ts`、`wan3.0-video-jr`、`grok-imagine-video-1.5-ts`，模型提供方按秒或变动规则计费，与本站的按次固定价没有可直接对照的官方按次标价，因此这些模型的 `original_price` 有意留空，并不是漏配，也不应自行套用其他模型价格或编造一个官方价。客户端应把该字段缺省当作“无官方参考价”处理。
 
 ## 为不同用途选 Key 的流程
 

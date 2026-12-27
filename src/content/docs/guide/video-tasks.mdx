@@ -7,14 +7,14 @@ sidebar:
 
 视频生成通常需要数十秒到数分钟，无法在一个 HTTP 请求内返回最终文件。二五云SI 使用 OpenAI 风格的异步任务接口：先创建任务拿到任务 ID，再轮询任务状态，完成后读取结果。`视频 返官链` 分组中的 `-gl` 官链模型会在完成响应中额外返回官方签名直链；`视频生成` 分组中部分 Seedance 模型也可能在渠道返回时携带官方地址，但不保证每次。所有插件视频模型都可以通过本站的 `/content` 代理下载成片。
 
-当前 `视频 返官链` 分组已上架 8 个 `-gl` 模型：`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`、`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`seedance2.6-flash-720p-ref-call-gl`、`happywan-720p-ref-gl`、`muse2.0-gl`。它们均走 `/v1/videos`，由 `-gl` 渠道在完成响应顶层返回 `url` / `video_url`（可选字段，缺失或失效时仍可用 `/content` 代理下载）；实际可见性以 `/api/pricing`、模型页与模型列表实时为准，本页示例使用 `happywan-720p-ref-gl`。
+当前 `视频 返官链` 分组已上架 8 个 `-gl` 模型：`doubao-seedance-2-0-720p-ref-gl`、`doubao-seedance-2-0-fast-720p-ref-gl`、`doubao-seedance-2-0-mini-720p-ref-gl`、`doubao-seedance-2-5-720p-gl`、`doubao-seedance-2-6-flash-480p-ref-gl`、`doubao-seedance-2-6-flash-720p-ref-call-gl`、`happywan-720p-ref-gl`、`muse-video-2.0-gl`。它们均走 `/v1/videos`，由 `-gl` 渠道在完成响应顶层返回 `url` / `video_url`（可选字段，缺失或失效时仍可用 `/content` 代理下载）；实际可见性以 `/api/pricing`、模型页与模型列表实时为准，本页示例使用 `happywan-720p-ref-gl`。
 
 视频模型当前分布在两个分组：
 
 - **`视频 返官链`**：专用的官链视频分组（`group_ratio` 为 `1`，badge 为 `按秒/按条`），承载上述 8 个 `-gl` 模型，需要一把分组为 `视频 返官链` 的 Key，或 `auto` 列表包含 `视频 返官链` 的 Key。
 - **`视频生成`**：多渠道视频生成分组（`group_ratio` 为 `1`，无 badge，`usable_group` 说明为「多渠道视频生成模型分组」），承载 12 款视频模型，需要一把分组为 `视频生成` 的 Key，或 `auto` 列表包含 `视频生成` 的 Key。`auto` 不会自动覆盖所有分组，以 Key 的 Auto 列表为准。
 
-`视频生成` 的全部 12 款模型见下文[「视频生成」分组模型一览](#视频生成分组模型一览)。其中 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 三款在渠道返回官方地址时也可能在完成响应顶层携带 `url` / `video_url`，但不保证每次调用都有；其余模型不保证官方直链。它们都按 `视频生成` 分组售卖，而不在 `视频 返官链` 分组中。详见[官链视频说明](/guide/official-video-link/)。
+`视频生成` 的全部 12 款模型见下文[「视频生成」分组模型一览](#视频生成分组模型一览)。其中 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 三款在渠道返回官方地址时也可能在完成响应顶层携带 `url` / `video_url`，但不保证每次调用都有；其余模型不保证官方直链。它们都按 `视频生成` 分组售卖，而不在 `视频 返官链` 分组中。详见[官链视频说明](/guide/official-video-link/)。
 
 | 步骤 | 方法与路径 | 作用 |
 | --- | --- | --- |
@@ -72,8 +72,8 @@ curl -sS https://25y.si/v1/videos \\
 | --- | --- | --- |
 | `model` | string | 必填。当前 Key 分组中可用的视频模型，以[模型列表](/api/models/list-models/)与[定价页](/api/models/pricing/)为准。 |
 | `prompt` | string | 通常必填。视频提示词；内容与长度限制由模型决定。 |
-| `seconds` | number | 成片时长（秒）。`视频 返官链` 的 8 个 `-gl` 模型中：Seedance 2.0 三款（`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`）为 4–15 的整数；`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl` 与 `muse2.0-gl` 为 4–30 的整数；`happywan-720p-ref-gl` 为 4–45 的整数；按次固定价模型 `seedance2.6-flash-720p-ref-call-gl` 支持省略 `seconds`（传入时按插件为 4–30 的整数）。`视频生成` 的 12 款模型见下文模型一览：按秒模型均需显式传入范围内整数；按次模型 `kling4.0-flash-kk`、`vidu-q4-ts`、`wan3.0-jr`、`grok1.5-ts` 可省略 `seconds`（传入时须在各自范围内，`kling4.0-flash-kk` 仅支持 `5`）。其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由渠道决定，具体以模型说明与插件为准。 |
-| `size`、`aspect_ratio`、`resolution` | string | 画幅或分辨率。`视频生成` 的 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 必须显式传 `resolution` 或 `size`（宽高，形如 `720x1280`，按长边归入分辨率档位），缺失或不支持会返回 400 类校验错误；两者同时传入时必须归一到同一档位。其余模型是否支持、是否可选与允许值以模型说明为准，不是所有模型的统一字段。 |
+| `seconds` | number | 成片时长（秒）。`视频 返官链` 的 8 个 `-gl` 模型中：Seedance 2.0 三款（`doubao-seedance-2-0-720p-ref-gl`、`doubao-seedance-2-0-fast-720p-ref-gl`、`doubao-seedance-2-0-mini-720p-ref-gl`）为 4–15 的整数；`doubao-seedance-2-5-720p-gl`、`doubao-seedance-2-6-flash-480p-ref-gl` 与 `muse-video-2.0-gl` 为 4–30 的整数；`happywan-720p-ref-gl` 为 4–45 的整数；按次固定价模型 `doubao-seedance-2-6-flash-720p-ref-call-gl` 支持省略 `seconds`（传入时按插件为 4–30 的整数）。`视频生成` 的 12 款模型见下文模型一览：按秒模型均需显式传入范围内整数；按次模型 `kling-4.0-flash-kk`、`viduq4-ts`、`wan3.0-video-jr`、`grok-imagine-video-1.5-ts` 可省略 `seconds`（传入时须在各自范围内，`kling-4.0-flash-kk` 仅支持 `5`）。其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由渠道决定，具体以模型说明与插件为准。 |
+| `size`、`aspect_ratio`、`resolution` | string | 画幅或分辨率。`视频生成` 的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 必须显式传 `resolution` 或 `size`（宽高，形如 `720x1280`，按长边归入分辨率档位），缺失或不支持会返回 400 类校验错误；两者同时传入时必须归一到同一档位。其余模型是否支持、是否可选与允许值以模型说明为准，不是所有模型的统一字段。 |
 | `image`、`input_reference`、`images` | 视模型而定 | 图生视频 / 首帧 / 参考图。字段名、是 URL 还是上传文件、可接收数量均由模型与插件决定；部分模型支持 multipart 的 `input_reference` 文件字段。 |
 | 其他字段 | 视模型而定 | 例如 `seed`、`metadata`、`watermark`、`generate_audio`、`mode` 等模型特有参数，只在对应模型/渠道生效；未支持的字段可能被忽略或被渠道拒绝。 |
 
@@ -87,30 +87,30 @@ curl -sS https://25y.si/v1/videos \\
 
 | 模型 ID | 名称 | 分辨率与时长 | 计费（参考） | 主要输入与画幅 |
 | --- | --- | --- | --- | --- |
-| `seedance2.6-flash-mc` | Seedance 2.6 Flash | 480p / 720p / 1080p；4–30 秒 | 按秒：480p 0.15、720p 0.25、1080p 0.75 元/秒 | 最多 10 张参考图、5 段参考视频、5 段参考音频；比例 16:9、9:16、1:1、4:3、3:4 |
-| `seedance2.6-mc` | Seedance 2.6 | 720p / 1080p / 4k；4–30 秒 | 按秒：720p 0.70、1080p 2.60、4k 3.95 元/秒 | 最多 30 张参考图、5 段参考视频、10 段参考音频；比例 16:9、9:16、1:1、4:3、3:4 |
-| `seedance2.0-mc` | Seedance 2.0 满血版 | 480p / 720p；4–15 秒 | 按秒：480p 0.20、720p 0.40 元/秒 | 最多 9 张参考图、3 段参考视频、3 段参考音频；比例 16:9、9:16、1:1、4:3、3:4、21:9；支持真人人脸 |
-| `seedance2.6-flash-ts` | Seedance 2.6 Flash | 720p；4–30 秒 | 按秒：0.20 元/秒 | 最多 10 张参考图、5 段参考音频；比例 16:9、9:16、1:1、4:3、3:4 |
-| `seedance2.6-jr` | Seedance 2.6 | 720p；5–30 秒 | 按秒：0.35 元/秒 | 最多 30 张参考图、10 段参考音频；比例 16:9、9:16 |
-| `kling4.5-yb` | 可灵 4.5 | 480p；3–45 秒 | 按秒：0.20 元/秒 | 支持首帧、首尾帧；比例 16:9、9:16 |
-| `kling4.0-flash-kk` | 可灵 4.0 Flash | 720p；固定 5 秒 | 按次：0.85 元/次 | 最多 10 张参考图；比例 16:9、9:16、1:1 |
-| `hailuo3-lz` | 海螺 3 | 768p；2–15 秒 | 按秒：0.05 元/秒 | 最多 9 张参考图、3 段参考音频；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
+| `doubao-seedance-2-6-flash-mc` | Seedance 2.6 Flash | 480p / 720p / 1080p；4–30 秒 | 按秒：480p 0.15、720p 0.25、1080p 0.75 元/秒 | 最多 10 张参考图、5 段参考视频、5 段参考音频；比例 16:9、9:16、1:1、4:3、3:4 |
+| `doubao-seedance-2-6-mc` | Seedance 2.6 | 720p / 1080p / 4k；4–30 秒 | 按秒：720p 0.70、1080p 2.60、4k 3.95 元/秒 | 最多 30 张参考图、5 段参考视频、10 段参考音频；比例 16:9、9:16、1:1、4:3、3:4 |
+| `doubao-seedance-2-0-mc` | Seedance 2.0 满血版 | 480p / 720p；4–15 秒 | 按秒：480p 0.20、720p 0.40 元/秒 | 最多 9 张参考图、3 段参考视频、3 段参考音频；比例 16:9、9:16、1:1、4:3、3:4、21:9；支持真人人脸 |
+| `doubao-seedance-2-6-flash-ts` | Seedance 2.6 Flash | 720p；4–30 秒 | 按秒：0.20 元/秒 | 最多 10 张参考图、5 段参考音频；比例 16:9、9:16、1:1、4:3、3:4 |
+| `doubao-seedance-2-6-jr` | Seedance 2.6 | 720p；5–30 秒 | 按秒：0.35 元/秒 | 最多 30 张参考图、10 段参考音频；比例 16:9、9:16 |
+| `kling-4.5-yb` | 可灵 4.5 | 480p；3–45 秒 | 按秒：0.20 元/秒 | 支持首帧、首尾帧；比例 16:9、9:16 |
+| `kling-4.0-flash-kk` | 可灵 4.0 Flash | 720p；固定 5 秒 | 按次：0.85 元/次 | 最多 10 张参考图；比例 16:9、9:16、1:1 |
+| `minimax-h3` | 海螺 3 | 768p；2–15 秒 | 按秒：0.05 元/秒 | 最多 9 张参考图、3 段参考音频；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
 | `happywan-jr` | HappyWan | 720p；4–45 秒 | 按秒：0.40 元/秒 | 最多 50 张参考图、10 段参考音频；比例 16:9、9:16 |
-| `vidu-q4-ts` | Vidu Q4 | 720p；4–10 秒 | 按次：0.85 元/次 | 最多 10 张参考图、3 段参考音频；比例 9:16、16:9 |
-| `wan3.0-jr` | Wan 3.0 | 720p / 1080p；5–30 秒 | 按次：6.25 元/次 | 最多 10 张参考图、5 段参考视频、5 段参考音频；比例 16:9、9:16 |
-| `grok1.5-ts` | Grok Imagine 1.5 | 480p / 720p；6–15 秒 | 按次：1.90 元/次 | 最多 7 张参考图；支持首帧；比例 16:9、9:16、1:1、4:3、3:4 |
+| `viduq4-ts` | Vidu Q4 | 720p；4–10 秒 | 按次：0.85 元/次 | 最多 10 张参考图、3 段参考音频；比例 9:16、16:9 |
+| `wan3.0-video-jr` | Wan 3.0 | 720p / 1080p；5–30 秒 | 按次：6.25 元/次 | 最多 10 张参考图、5 段参考视频、5 段参考音频；比例 16:9、9:16 |
+| `grok-imagine-video-1.5-ts` | Grok Imagine 1.5 | 480p / 720p；6–15 秒 | 按次：1.90 元/次 | 最多 7 张参考图；支持首帧；比例 16:9、9:16、1:1、4:3、3:4 |
 
 表中比例、输入素材上限等参数以模型说明与实时模型页为准，可能随渠道调整；价格与计费档位以实时 `/api/pricing`、模型页与账单为准。
 
 ### 参数与计费规则
 
-- **按秒模型**（`seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc`、`seedance2.6-flash-ts`、`seedance2.6-jr`、`kling4.5-yb`、`hailuo3-lz`、`happywan-jr`）：`seconds` 必须是上表范围内的整数；缺失、传小数或越界会在提交阶段返回 400，不会创建任务。
-- **按分辨率分档计费的三款 Seedance `-mc` 模型**（`seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc`）：提交时必须显式传入 `resolution`，或传入 `size`（宽高，形如 `720x1280`，按长边归入分辨率档位），二选一；缺失或不支持的分辨率会在提交阶段返回 400 类校验错误。两者同时传入时，必须归一到同一档位。`resolution` 与 `size` 同时决定成片规格和计费档位。
+- **按秒模型**（`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`、`doubao-seedance-2-6-flash-ts`、`doubao-seedance-2-6-jr`、`kling-4.5-yb`、`minimax-h3`、`happywan-jr`）：`seconds` 必须是上表范围内的整数；缺失、传小数或越界会在提交阶段返回 400，不会创建任务。
+- **按分辨率分档计费的三款 Seedance `-mc` 模型**（`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`）：提交时必须显式传入 `resolution`，或传入 `size`（宽高，形如 `720x1280`，按长边归入分辨率档位），二选一；缺失或不支持的分辨率会在提交阶段返回 400 类校验错误。两者同时传入时，必须归一到同一档位。`resolution` 与 `size` 同时决定成片规格和计费档位。
 - **其余按秒模型**：`resolution`、`size` 等字段按渠道原样透传，价格不随分辨率档位变化，单价只由实际秒数决定。
-- **按次固定价模型**（`kling4.0-flash-kk`、`vidu-q4-ts`、`wan3.0-jr`、`grok1.5-ts`）：按每次任务请求的固定价计费，价格不随时长变化。`seconds` 可以省略（由渠道使用默认时长），也可以传入上表范围内的整数；`kling4.0-flash-kk` 固定 5 秒，若传入 `seconds` 必须为 `5`，`vidu-q4-ts` 为 4–10、`wan3.0-jr` 为 5–30、`grok1.5-ts` 为 6–15 的整数。
+- **按次固定价模型**（`kling-4.0-flash-kk`、`viduq4-ts`、`wan3.0-video-jr`、`grok-imagine-video-1.5-ts`）：按每次任务请求的固定价计费，价格不随时长变化。`seconds` 可以省略（由渠道使用默认时长），也可以传入上表范围内的整数；`kling-4.0-flash-kk` 固定 5 秒，若传入 `seconds` 必须为 `5`，`viduq4-ts` 为 4–10、`wan3.0-video-jr` 为 5–30、`grok-imagine-video-1.5-ts` 为 6–15 的整数。
 
 :::caution[官链不是这 12 款模型的统一承诺]
-`视频生成` 与 `视频 返官链` 是两个不同的分组。`视频生成` 中只有 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 在渠道返回官方地址时可能携带 `url` / `video_url`，不保证每次；其余 9 款不保证官方直链。无论响应是否携带官方地址，都可以使用 `/content` 下载成片。详见[官链视频说明](/guide/official-video-link/)。
+`视频生成` 与 `视频 返官链` 是两个不同的分组。`视频生成` 中只有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 在渠道返回官方地址时可能携带 `url` / `video_url`，不保证每次；其余 9 款不保证官方直链。无论响应是否携带官方地址，都可以使用 `/content` 下载成片。详见[官链视频说明](/guide/official-video-link/)。
 :::
 
 ## 任务 ID 与渠道任务 ID
@@ -151,7 +151,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 
 ### 方式一：官方直链（`视频 返官链` 的 `-gl` 模型；部分 `视频生成` 模型条件返回）
 
-当模型属于 `视频 返官链` 分组的 `-gl` 官链系列，且渠道返回官方地址时，任务完成后查询响应可能包含 `url` 与 `video_url`。`视频生成` 分组中的 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 在渠道返回官方地址时也可能携带这两个字段，但不保证每次；其余 `视频生成` 模型不保证。以下为 `-gl` 模型的示意响应：
+当模型属于 `视频 返官链` 分组的 `-gl` 官链系列，且渠道返回官方地址时，任务完成后查询响应可能包含 `url` 与 `video_url`。`视频生成` 分组中的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 在渠道返回官方地址时也可能携带这两个字段，但不保证每次；其余 `视频生成` 模型不保证。以下为 `-gl` 模型的示意响应：
 
 ```json title="completed（官链插件示意，链接为占位）"
 {

@@ -199,7 +199,7 @@ python python_sdk_demo.py
 
 ## 短例：用 requests 轮询视频并读取官链
 
-视频任务与文本对话通常不在同一个分组，因此这里单独使用 `SI_VIDEO_API_KEY`。脚本只演示提交、轮询和在 `completed` 时读取顶层 `url` / `video_url`。官链字段是**可选字段**：`视频 返官链` 的 `-gl` 官链模型在渠道返回官方地址时才会出现；`视频生成` 中的 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 在渠道返回官方地址时也可能携带，但不保证每次；其他视频模型不保证，需要回退到 `/v1/videos/{id}/content`。是否返回以实际响应为准。完整下载、官链失效兜底与参数说明见[官链视频完整示例](/cookbook/video-official-link/)。
+视频任务与文本对话通常不在同一个分组，因此这里单独使用 `SI_VIDEO_API_KEY`。脚本只演示提交、轮询和在 `completed` 时读取顶层 `url` / `video_url`。官链字段是**可选字段**：`视频 返官链` 的 `-gl` 官链模型在渠道返回官方地址时才会出现；`视频生成` 中的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 在渠道返回官方地址时也可能携带，但不保证每次；其他视频模型不保证，需要回退到 `/v1/videos/{id}/content`。是否返回以实际响应为准。完整下载、官链失效兜底与参数说明见[官链视频完整示例](/cookbook/video-official-link/)。
 
 ```python title="video_demo.py"
 """二五云SI · 用 requests 提交视频任务、轮询并读取官链（短例）。"""
@@ -282,7 +282,7 @@ python video_demo.py
 要点：
 
 - `POST /v1/videos` 只返回任务信息（如 `id`、`status: "queued"`），不会直接返回成片。
-- 轮询到 `completed` 后，优先读取顶层 `url` / `video_url`；它们是**可选字段**，只在 `-gl` 官链模型（`视频 返官链`）以及 `视频生成` 中三款 Seedance 模型（`seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc`）渠道返回官方地址时可能携带，其余模型不保证，缺失时需要走 `/v1/videos/{id}/content`。实际字段以模型说明和真实响应为准。
+- 轮询到 `completed` 后，优先读取顶层 `url` / `video_url`；它们是**可选字段**，只在 `-gl` 官链模型（`视频 返官链`）以及 `视频生成` 中三款 Seedance 模型（`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`）渠道返回官方地址时可能携带，其余模型不保证，缺失时需要走 `/v1/videos/{id}/content`。实际字段以模型说明和真实响应为准。
 - 官链可能带签名和时效，不要长期缓存；下载官链时不要带本站的 `Authorization` 头，避免泄漏 Key。
 - 若把 `SI_VIDEO_MODEL` 换成 `视频生成` 的模型，需同时换用对应分组的 Key，并按[视频任务指南](/guide/video-tasks/)的模型一览调整 `seconds`、`resolution`/`size` 等字段；脚本中的 `"seconds": 4` 仅适用于默认示例 `happywan-720p-ref-gl`。
 - 提交视频任务不是幂等操作：超时或失败时不要直接循环重提，先查任务状态或控制台日志。更多细节见[视频任务指南](/guide/video-tasks/)、[官链视频指南](/guide/official-video-link/)、[创建视频任务](/api/video/create/)、[查询视频任务](/api/video/status/)、[获取视频内容](/api/video/content/)。

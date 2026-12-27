@@ -19,7 +19,7 @@ sidebar:
 2. 按你要调用的模型选择分组。**分组是 Key 的属性，不在请求体里传递**；创建后也可以在 Key 上修改。
    - 普通对话与多模态：选择包含目标模型的分组，例如国模系列模型所在的 `国模 ...` 分组，具体以控制台分组下拉和[定价页](https://25y.si/pricing)为准。
    - `happywan-720p-ref-gl` 等官链视频模型：这些模型当前在 `视频 返官链` 分组，选择 `视频 返官链` 分组；如果选 `auto`，需要把 `视频 返官链` 加入该 Key 的 Auto 分组列表。`auto` 并不自动覆盖所有分组，也不保证包含 `视频 返官链`。
-   - `seedance2.6-flash-ts`、`kling4.0-flash-kk` 等 `视频生成` 分组的视频模型：选择 `视频生成` 分组；如果选 `auto`，需要把 `视频生成` 加入该 Key 的 Auto 分组列表。
+   - `doubao-seedance-2-6-flash-ts`、`kling-4.0-flash-kk` 等 `视频生成` 分组的视频模型：选择 `视频生成` 分组；如果选 `auto`，需要把 `视频生成` 加入该 Key 的 Auto 分组列表。
 3. 保存形如 `sk-...` 的 API Key。它只应放在环境变量或服务端密钥管理中，不要写进前端代码、提交到代码仓库或贴进公开日志。
 
 :::tip[聊天和视频建议分开建 Key]
@@ -39,7 +39,7 @@ curl -sS https://25y.si/v1/models \
 成功时返回 `data` 数组，每个元素包含模型 `id` 和 `supported_endpoint_types`。后续请求里的 `model` 必须与 `id` 完全一致，大小写、点号和连字符都不能改。详细的字段说明见[模型列表](/api/models/list-models/)。
 
 :::caution[示例模型会过时]
-下文用 `deepseek-v4.1-flash-1214` 作为对话示例模型，用 `happywan-720p-ref-gl` 作为官链视频示例模型，用 `seedance2.6-flash-ts` 作为 `视频生成` 示例模型。它们只用于演示写法，**不代表当前一定在你的分组可用，也不代表长期在售**。实际调用前请用 `/v1/models` 或[定价页](https://25y.si/pricing)确认。
+下文用 `deepseek-v4.1-flash-1214` 作为对话示例模型，用 `happywan-720p-ref-gl` 作为官链视频示例模型，用 `doubao-seedance-2-6-flash-ts` 作为 `视频生成` 示例模型。它们只用于演示写法，**不代表当前一定在你的分组可用，也不代表长期在售**。实际调用前请用 `/v1/models` 或[定价页](https://25y.si/pricing)确认。
 :::
 
 ## 第 3 步：用 curl 调用对话接口
@@ -103,7 +103,7 @@ python quickstart.py
 
 ## 第 5 步：视频任务最小示例
 
-视频是异步任务：先 `POST /v1/videos` 创建任务拿到 `id`，再轮询 `GET /v1/videos/{id}`。对于 `视频 返官链` 分组中官链渠道的 `-gl` 模型，任务完成后响应顶层可能返回 `url` / `video_url`，这就是官方直链；`视频生成` 分组的 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 在渠道返回官方地址时也可能携带，但不保证每次；其余视频模型不保证有这两个字段，缺失时统一改用 `/v1/videos/{id}/content` 下载。
+视频是异步任务：先 `POST /v1/videos` 创建任务拿到 `id`，再轮询 `GET /v1/videos/{id}`。对于 `视频 返官链` 分组中官链渠道的 `-gl` 模型，任务完成后响应顶层可能返回 `url` / `video_url`，这就是官方直链；`视频生成` 分组的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 在渠道返回官方地址时也可能携带，但不保证每次；其余视频模型不保证有这两个字段，缺失时统一改用 `/v1/videos/{id}/content` 下载。
 
 下面示例使用 `视频 返官链` 分组的 `happywan-720p-ref-gl`（4–45 秒，按秒计费的官链模型），`seconds` 必须显式传 4–45 的整数。`视频 返官链` 的 8 个 `-gl` 模型与 `视频生成` 的 12 款模型完整清单、`seconds` 范围及计费差异见[视频任务指南](/guide/video-tasks/)中的模型一览。运行前把 `视频 返官链` 分组的 Key 放进 `SI_VIDEO_API_KEY`；它通常和上面聊天用的 Key 不是同一把。
 
@@ -164,24 +164,24 @@ else:
 
 ### 换用 `视频生成` 分组的模型
 
-如果要调用 `视频生成` 分组的模型（如 `seedance2.6-flash-ts` 或 `kling4.0-flash-kk`），需要改用分组为 `视频生成` 的 Key；`视频 返官链` 的 Key 不能调用它们（除非 Auto 列表同时包含 `视频生成`）。`视频生成` 的模型不保证官链直链，完成后若响应没有 `url` / `video_url`，用 `/v1/videos/{id}/content` 下载。
+如果要调用 `视频生成` 分组的模型（如 `doubao-seedance-2-6-flash-ts` 或 `kling-4.0-flash-kk`），需要改用分组为 `视频生成` 的 Key；`视频 返官链` 的 Key 不能调用它们（除非 Auto 列表同时包含 `视频生成`）。`视频生成` 的模型不保证官链直链，完成后若响应没有 `url` / `video_url`，用 `/v1/videos/{id}/content` 下载。
 
-```bash title="curl · 提交视频生成分组任务（seedance2.6-flash-ts）"
+```bash title="curl · 提交视频生成分组任务（doubao-seedance-2-6-flash-ts）"
 export SI_VIDEO_API_KEY="<分组为「视频生成」的 Key>"
 
 curl -sS https://25y.si/v1/videos \
   -H "Authorization: Bearer $SI_VIDEO_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "seedance2.6-flash-ts",
+    "model": "doubao-seedance-2-6-flash-ts",
     "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
     "seconds": 5
   }'
 ```
 
-- `seedance2.6-flash-ts` 为 720p、4–30 秒的按秒模型，`seconds` 必须显式传入范围内的整数（此处为 `5`）。
-- 按次固定价模型如 `kling4.0-flash-kk`（720p、固定 5 秒）可以省略 `seconds`，若传入必须为 `5`；`vidu-q4-ts`、`wan3.0-jr`、`grok1.5-ts` 同样可省略 `seconds`，传入时须在规定范围内。
-- 按分辨率分档的三款 Seedance 模型 `seedance2.6-flash-mc`、`seedance2.6-mc`、`seedance2.0-mc` 必须显式传 `resolution` 或 `size`，缺失或不支持会返回 400。其余参数与计费规则见[视频任务指南](/guide/video-tasks/)。
+- `doubao-seedance-2-6-flash-ts` 为 720p、4–30 秒的按秒模型，`seconds` 必须显式传入范围内的整数（此处为 `5`）。
+- 按次固定价模型如 `kling-4.0-flash-kk`（720p、固定 5 秒）可以省略 `seconds`，若传入必须为 `5`；`viduq4-ts`、`wan3.0-video-jr`、`grok-imagine-video-1.5-ts` 同样可省略 `seconds`，传入时须在规定范围内。
+- 按分辨率分档的三款 Seedance 模型 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 必须显式传 `resolution` 或 `size`，缺失或不支持会返回 400。其余参数与计费规则见[视频任务指南](/guide/video-tasks/)。
 
 完整字段、下载与兜底写法见[官链视频完整示例](/cookbook/video-official-link/)；视频接口的通用流程见[视频任务指南](/guide/video-tasks/)与[官链视频指南](/guide/official-video-link/)。
 
