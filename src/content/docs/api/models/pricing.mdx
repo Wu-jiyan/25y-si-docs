@@ -180,6 +180,10 @@ curl -sS https://25y.si/api/pricing -o pricing.json
 
 ## 如何理解不同计费模式
 
+:::note[视频模型的分辨率]
+视频模型 ID 不再包含分辨率；创建视频任务时通过请求参数 `resolution`（或 `size` 宽高别名）选择分辨率档位，各模型允许值与省略规则见[视频任务指南](/guide/video-tasks/)。
+:::
+
 ### 传统倍率与按次固定价
 
 当 `billing_mode` 缺失或为空时，模型沿用传统计费字段：

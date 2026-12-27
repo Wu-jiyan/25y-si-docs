@@ -1,11 +1,11 @@
 ---
 title: 官链视频完整示例
-description: 用 curl 与 Python requests 调用 /v1/videos 生成 happywan-720p-ref-gl，轮询到 completed，读取官方直链下载或转存，并处理官链缺失、超时与临时错误。
+description: 用 curl 与 Python requests 调用 /v1/videos 生成 happywan-ref-gl，轮询到 completed，读取官方直链下载或转存，并处理官链缺失、超时与临时错误。
 sidebar:
   order: 2
 ---
 
-这篇教程把官链视频从提交到落盘串成一条可复制的流程：用 `requests` 或 `curl` 调用 `POST /v1/videos` 创建 `happywan-720p-ref-gl` 任务，轮询 `GET /v1/videos/{id}` 直到 `completed`，优先读取完成响应里的官方直链 `url` / `video_url` 下载；如果响应没有官链（或官链下载失败），再用 `GET /v1/videos/{id}/content` 兜底。
+这篇教程把官链视频从提交到落盘串成一条可复制的流程：用 `requests` 或 `curl` 调用 `POST /v1/videos` 创建 `happywan-ref-gl` 任务，轮询 `GET /v1/videos/{id}` 直到 `completed`，优先读取完成响应里的官方直链 `url` / `video_url` 下载；如果响应没有官链（或官链下载失败），再用 `GET /v1/videos/{id}/content` 兜底。
 
 流程里用到的接口：
 
@@ -26,9 +26,9 @@ sidebar:
 
 ### 2. 确认模型在售与字段约束
 
-本文以 `happywan-720p-ref-gl` 为例：它是当前在售的 `-gl` 官链视频模型，位于 `视频 返官链` 分组，模型说明标注 4–45 秒、支持参考图、按秒计费。当前 `视频 返官链` 分组已上架 8 个 `-gl` 模型：Seedance 2.0 三款（`doubao-seedance-2-0-720p-ref-gl`、`doubao-seedance-2-0-fast-720p-ref-gl`、`doubao-seedance-2-0-mini-720p-ref-gl`）为 4–15 秒；`doubao-seedance-2-5-720p-gl`、`doubao-seedance-2-6-flash-480p-ref-gl` 与 `muse-video-2.0-gl` 为 4–30 秒；`happywan-720p-ref-gl` 为 4–45 秒，以上均按秒计费并需显式传入整数 `seconds`。`doubao-seedance-2-6-flash-720p-ref-call-gl` 为按次固定价并支持省略 `seconds`（传入时为 4–30 的整数）。它们均走 `/v1/videos` 流程，输入素材以及计费差异以对应模型页、模型说明和[模型定价数据](/api/models/pricing/)为准。
+本文以 `happywan-ref-gl` 为例：它是当前在售的 `-gl` 官链视频模型，位于 `视频 返官链` 分组，模型说明标注 4–45 秒、支持参考图、按秒计费。当前 `视频 返官链` 分组已上架 8 个 `-gl` 模型：Seedance 2.0 三款（`doubao-seedance-2-0-ref-gl`、`doubao-seedance-2-0-fast-ref-gl`、`doubao-seedance-2-0-mini-ref-gl`）为 4–15 秒；`doubao-seedance-2-5-gl`、`doubao-seedance-2-6-flash-ref-gl` 与 `muse-video-2.0-gl` 为 4–30 秒；`happywan-ref-gl` 为 4–45 秒，以上均按秒计费并需显式传入整数 `seconds`。`doubao-seedance-2-6-flash-ref-call-gl` 为按次固定价并支持省略 `seconds`（传入时为 4–30 的整数）。它们均走 `/v1/videos` 流程，输入素材以及计费差异以对应模型页、模型说明和[模型定价数据](/api/models/pricing/)为准。模型 ID 不再包含分辨率，这 8 款 `-gl` 模型都只有单一分辨率，通过请求参数 `resolution`（或 `size` 别名）选择：可以显式传入对应档位，也可以省略（默认即唯一支持值）；其中 `doubao-seedance-2-6-flash-ref-gl` 为 480p，其余 7 款为 720p。
 
-另一个视频分组 `视频生成` 当前上架 12 款模型，也全部走 `/v1/videos`；其中 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 三款在渠道返回官方地址时也可能携带 `url` / `video_url`，属于**条件返回、不保证每次调用都有**，且它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中；`视频生成` 的其余模型不保证官方直链。完整清单、`seconds`、`resolution` 与 `size` 约束及计费差异见[视频任务指南](/guide/video-tasks/)。本文示例与脚本使用 `视频 返官链` 的 `happywan-720p-ref-gl`。
+另一个视频分组 `视频生成` 当前上架 12 款模型，也全部走 `/v1/videos`；其中 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 三款在渠道返回官方地址时也可能携带 `url` / `video_url`，属于**条件返回、不保证每次调用都有**，且它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中；`视频生成` 的其余模型不保证官方直链。完整清单、`seconds`、`resolution` 与 `size` 约束及计费差异见[视频任务指南](/guide/video-tasks/)。本文示例与脚本使用 `视频 返官链` 的 `happywan-ref-gl`。
 
 可以用公开定价接口查看当前上架的 `-gl` 视频模型：
 
@@ -52,15 +52,16 @@ for item in pricing["data"]:
 
 ### 3. 字段与响应要点
 
-对于 `happywan-720p-ref-gl`，创建任务时必须显式传入：
+对于 `happywan-ref-gl`，创建任务时必须显式传入 `model`、`prompt`、`seconds`；`resolution` 可选（此处推荐显式传入 `720p`）：
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `model` | string | 是 | `happywan-720p-ref-gl`；其它模型以模型页为准。 |
+| `model` | string | 是 | `happywan-ref-gl`；其它模型以模型页为准。 |
 | `prompt` | string | 是 | 视频提示词，不能为空。 |
-| `seconds` | integer | 是 | 成片时长（秒）。当前 `happywan-720p-ref-gl` 要求 **4–45 的整数**；缺失、传小数或超出范围会在提交阶段返回 400，且不会创建任务。其他 `-gl` 模型的范围见上文（按次模型可省略 `seconds`）。 |
+| `seconds` | integer | 是 | 成片时长（秒）。当前 `happywan-ref-gl` 要求 **4–45 的整数**；缺失、传小数或超出范围会在提交阶段返回 400，且不会创建任务。其他 `-gl` 模型的范围见上文（按次模型可省略 `seconds`）。 |
+| `resolution` | string | 否 | 输出分辨率档位。`happywan-ref-gl` 只支持 `720p`，可显式传入 `720p` 或省略（渠道默认即 `720p`）；其他模型允许值见[视频任务指南](/guide/video-tasks/)。 |
 
-可选字段（例如参考图、画幅等）取决于具体模型与渠道的支持情况，以模型页或模型说明为准。本文示例只使用最小字段集合，先把流程跑通，再按需要添加可选字段。
+可选字段（例如参考图、画幅等）取决于具体模型与渠道的支持情况，以模型页或模型说明为准。本文示例先把流程跑通，再按需要添加可选字段。
 
 :::caution[不要把响应当成一定含官链]
 `GET /v1/videos/{id}` 完成时，`视频 返官链` 分组的**`-gl` 官链模型**在渠道返回官方地址时，会在响应顶层返回 `url` 与 `video_url`；`视频生成` 分组的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 在渠道返回官方地址时也可能携带，但不保证每次。其余视频模型、非官链渠道或渠道未提供直链时，这两个字段可能不存在。代码必须把 `url` / `video_url` 当作可选字段，缺失时走 `/content` 兜底。
@@ -68,14 +69,15 @@ for item in pricing["data"]:
 
 ## 第一步：提交任务（curl）
 
-```bash title="创建 happywan-720p-ref-gl 任务"
+```bash title="创建 happywan-ref-gl 任务"
 curl -sS https://25y.si/v1/videos \
   -H "Authorization: Bearer $SI_VIDEO_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "happywan-720p-ref-gl",
+    "model": "happywan-ref-gl",
     "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
-    "seconds": 4
+    "seconds": 4,
+    "resolution": "720p"
   }'
 ```
 
@@ -85,7 +87,7 @@ curl -sS https://25y.si/v1/videos \
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-720p-ref-gl",
+  "model": "happywan-ref-gl",
   "status": "queued",
   "progress": 0,
   "created_at": 1760000000
@@ -125,7 +127,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-720p-ref-gl",
+  "model": "happywan-ref-gl",
   "status": "in_progress",
   "progress": 42,
   "created_at": 1760000000
@@ -136,7 +138,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-720p-ref-gl",
+  "model": "happywan-ref-gl",
   "status": "completed",
   "progress": 100,
   "created_at": 1760000000,
@@ -150,7 +152,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-720p-ref-gl",
+  "model": "happywan-ref-gl",
   "status": "failed",
   "progress": 100,
   "created_at": 1760000000,
@@ -178,7 +180,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \
 
 ```bash title="下载官方直链（占位地址，替换为实际返回值）"
 curl -L --fail --retry 3 --retry-delay 2 \
-  -o happywan-720p-ref-gl.mp4 \
+  -o happywan-ref-gl.mp4 \
   "https://official-cdn.example/..."
 ```
 
@@ -195,7 +197,7 @@ curl -L --fail --retry 3 --retry-delay 2 \
 
 ```bash title="使用 /content 兜底（需要 Bearer API Key）"
 curl -L --fail \
-  -o happywan-720p-ref-gl.mp4 \
+  -o happywan-ref-gl.mp4 \
   "https://25y.si/v1/videos/TASK_ID/content" \
   -H "Authorization: Bearer $SI_VIDEO_API_KEY"
 ```
@@ -278,11 +280,12 @@ def download(url: str, output: str, headers=None) -> bool:
 
 
 def main():
-    # 1) 创建任务：happywan-720p-ref-gl 的 seconds 必须显式传 4–45 的整数
+    # 1) 创建任务：happywan-ref-gl 的 seconds 必须显式传 4–45 的整数；它只支持 720p
     payload = {
-        "model": "happywan-720p-ref-gl",
+        "model": "happywan-ref-gl",
         "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
         "seconds": 4,
+        "resolution": "720p",  # 可省略（默认即 720p）；显式传入更清楚
     }
     task = request_json("POST", "/videos", json=payload)
     task_id = task["id"]
@@ -309,7 +312,7 @@ def main():
         raise TimeoutError(f"等待任务 {task_id} 完成超时，请稍后到控制台核对状态")
 
     # 3) 优先下载官方直链；没有官链或下载失败时回退到 /content
-    output = "happywan-720p-ref-gl.mp4"
+    output = "happywan-ref-gl.mp4"
     official_url = video.get("url") or video.get("video_url")
 
     saved = False
@@ -339,7 +342,7 @@ if __name__ == "__main__":
 | HTTP 状态 / 现象 | 常见原因 | 建议处理 |
 | --- | --- | --- |
 | `401`，`{"error":{"message":"Invalid token (request id: ...)","type":"new_api_error","code":""}}` | 未带 Key、Key 无效或不可用。 | 检查 `Authorization` 与 Key 状态；不要用同一个无效 Key 重试。 |
-| `400`，`message` 含 `seconds must be an integer between 4 and 45` | `seconds` 缺失、非整数或不在 4–45 内。 | 显式传入对应范围的整数 `seconds`；`happywan-720p-ref-gl` 为 4–45，其它模型以其说明为准（按次模型可省略）。 |
+| `400`，`message` 含 `seconds must be an integer between 4 and 45` | `seconds` 缺失、非整数或不在 4–45 内。 | 显式传入对应范围的整数 `seconds`；`happywan-ref-gl` 为 4–45，其它模型以其说明为准（按次模型可省略）。 |
 | `400`，`code` 为 `plugin_request_invalid` | `prompt` 为空，或插件在构建渠道请求时校验失败。 | 按 `message` 修正请求；确认 `model` 与字段拼写。 |
 | `400`，`task_not_exist` | 查询的任务 ID 不存在，或不属于当前 Key 的账号。 | 核对 Key 与任务 ID 是否来自同一账号；任务 ID 是否完整。 |
 | `403` 或提示模型/渠道不可用 | Key 的分组不包含目标模型所在分组（`视频 返官链` 或 `视频生成`），或分组未上架该模型、渠道暂不可用。 | 核对 Key 分组与 Auto 分组；用 `GET /v1/models` 确认模型可见。 |
@@ -360,7 +363,7 @@ if __name__ == "__main__":
 
 ## 计费说明
 
-- `happywan-720p-ref-gl` 按秒计费，`seconds` 既决定成片时长，也是计费用量；当前模型要求 `seconds` 为 4–45 的整数。当前 8 个 `-gl` 模型中，除 `doubao-seedance-2-6-flash-720p-ref-call-gl` 按次固定价并支持省略 `seconds` 外，其余均按秒计费并需显式传入整数 `seconds`。
+- `happywan-ref-gl` 按秒计费，`seconds` 既决定成片时长，也是计费用量；当前模型要求 `seconds` 为 4–45 的整数。当前 8 个 `-gl` 模型中，除 `doubao-seedance-2-6-flash-ref-call-gl` 按次固定价并支持省略 `seconds` 外，其余均按秒计费并需显式传入整数 `seconds`。
 - `视频生成` 分组的 12 款模型分别按秒或按次计费，其中三款 Seedance 模型即使返回官链也只是下载方式不同，生成任务仍按模型规则计费；具体约束见[视频任务指南](/guide/video-tasks/)。
 - 具体单价、计费表达式与当前在售状态请查 [模型定价数据](/api/models/pricing/) 或[模型广场](https://25y.si/pricing)。**价格会变化，本文不写死任何金额，也不教你复现计费表达式**；所有费用以服务端账单与实际结算为准。
 - 任务提交成功即会进入计费流程；失败重试、重复提交都可能产生多次任务记录。请保存好任务 ID 与提交日志，便于对账。

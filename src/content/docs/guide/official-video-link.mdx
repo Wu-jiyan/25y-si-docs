@@ -24,12 +24,13 @@ sidebar:
 
 官链能力主要由 **`视频 返官链` 分组中带 `-gl` 后缀的视频模型**提供。当前该分组已上架 **8 个 `-gl` 模型**（当前 `/api/pricing` 中该分组的 `group_ratio` 为 `1`，`group_meta` badge 为 `按秒/按条`，`usable_group` 说明为「官渠返官链！ 视频生成 按秒/按条计费」）：
 
-- `doubao-seedance-2-0-720p-ref-gl`、`doubao-seedance-2-0-fast-720p-ref-gl`、`doubao-seedance-2-0-mini-720p-ref-gl`（Seedance 2.0 三款，4–15 秒，按秒计费）
-- `doubao-seedance-2-5-720p-gl`、`doubao-seedance-2-6-flash-480p-ref-gl`、`muse-video-2.0-gl`（4–30 秒，按秒计费）
-- `doubao-seedance-2-6-flash-720p-ref-call-gl`（4–30 秒，按次固定价，支持省略 `seconds`；若传入需为 4–30 的整数）
-- `happywan-720p-ref-gl`（4–45 秒，按秒计费）
+- `doubao-seedance-2-0-ref-gl`、`doubao-seedance-2-0-fast-ref-gl`、`doubao-seedance-2-0-mini-ref-gl`（Seedance 2.0 三款，720p，4–15 秒，按秒计费）
+- `doubao-seedance-2-5-gl`、`muse-video-2.0-gl`（720p，4–30 秒，按秒计费）
+- `doubao-seedance-2-6-flash-ref-gl`（480p，4–30 秒，按秒计费）
+- `doubao-seedance-2-6-flash-ref-call-gl`（720p，4–30 秒，按次固定价，支持省略 `seconds`；若传入需为 4–30 的整数）
+- `happywan-ref-gl`（720p，4–45 秒，按秒计费）
 
-以上模型均走 `/v1/videos`，支持 `openai-video` 端点；官链是 `-gl` 渠道在完成响应顶层返回的 `url` / `video_url`，`/content` 仍可代理下载。除按次的 `doubao-seedance-2-6-flash-720p-ref-call-gl` 可省略 `seconds` 外，其余按秒模型都必须显式传入整数 `seconds`（范围见上），以对应模型说明和插件为准。实际可见性与分组请以实时[模型列表](/api/models/list-models/)、`/api/pricing` 和模型页为准。本页示例使用 `happywan-720p-ref-gl`。
+以上模型均走 `/v1/videos`，支持 `openai-video` 端点；官链是 `-gl` 渠道在完成响应顶层返回的 `url` / `video_url`，`/content` 仍可代理下载。模型 ID 不再包含分辨率，以上 `-gl` 模型都只有单一分辨率，请通过请求参数 `resolution`（或 `size` 别名）选择：可以显式传入对应档位，也可以省略（渠道默认即唯一支持值）。除按次的 `doubao-seedance-2-6-flash-ref-call-gl` 可省略 `seconds` 外，其余按秒模型都必须显式传入整数 `seconds`（范围见上），以对应模型说明和插件为准。实际可见性与分组请以实时[模型列表](/api/models/list-models/)、`/api/pricing` 和模型页为准。本页示例使用 `happywan-ref-gl`。
 
 `视频 返官链` 是专用的官链视频分组：调用上述模型需要一把分组为 `视频 返官链` 的 Key，或一把 `auto` 列表包含 `视频 返官链` 的 Key。另一个视频分组 `视频生成`（`group_ratio` 为 `1`，无 badge，`usable_group` 说明为「多渠道视频生成模型分组」）当前上架 12 款模型；其中 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 三款在渠道返回官方地址时也可能携带 `url` / `video_url`，**属于条件返回、不保证每次调用都有**；它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中。`视频生成` 的其余模型不保证官方直链。`视频生成` 的完整清单、参数与计费差异见[视频任务指南](/guide/video-tasks/)；调用其中模型需要分组为 `视频生成` 的 Key，或 `auto` 列表包含 `视频生成` 的 Key。
 
@@ -43,11 +44,11 @@ sidebar:
 | 任务仍在 `queued` / `in_progress` | 没有成片链接 | 继续轮询，不要尝试拼接或猜测链接 |
 | 任务 `failed` | 不应有可用成片链接 | 停止轮询，按失败原因处理 |
 
-调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点，并核对 `enable_groups` 是否包含目标模型所在分组（`视频 返官链` 或 `视频生成`）。当前已上架的 8 个 `-gl` 模型均位于 `视频 返官链` 分组且都走 `/v1/videos`；除按次的 `doubao-seedance-2-6-flash-720p-ref-call-gl` 可省略 `seconds` 外，按秒模型需要显式传入整数 `seconds`：Seedance 2.0 三款 4–15 秒，`doubao-seedance-2-5-720p-gl`、`doubao-seedance-2-6-flash-480p-ref-gl`、`muse-video-2.0-gl` 4–30 秒，`happywan-720p-ref-gl` 4–45 秒。`视频生成` 的 12 款模型不在 `视频 返官链` 分组中，其中三款 Seedance 模型仅条件返回官链，完整清单与 `seconds`、`resolution`、`size` 约束见[视频任务指南](/guide/video-tasks/)。输入素材与按秒或按次计费差异以对应模型说明和定价为准，不要假设全部相同。
+调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点，并核对 `enable_groups` 是否包含目标模型所在分组（`视频 返官链` 或 `视频生成`）。当前已上架的 8 个 `-gl` 模型均位于 `视频 返官链` 分组且都走 `/v1/videos`；除按次的 `doubao-seedance-2-6-flash-ref-call-gl` 可省略 `seconds` 外，按秒模型需要显式传入整数 `seconds`：Seedance 2.0 三款 4–15 秒，`doubao-seedance-2-5-gl`、`doubao-seedance-2-6-flash-ref-gl`、`muse-video-2.0-gl` 4–30 秒，`happywan-ref-gl` 4–45 秒。`视频生成` 的 12 款模型不在 `视频 返官链` 分组中，其中三款 Seedance 模型仅条件返回官链，完整清单与 `seconds`、`resolution`、`size` 约束见[视频任务指南](/guide/video-tasks/)。输入素材与按秒或按次计费差异以对应模型说明和定价为准，不要假设全部相同。
 
 ## 完整调用流程
 
-下面以 `happywan-720p-ref-gl` 为例；其它 `-gl` 模型同样走 `/v1/videos` 流程，但 `seconds` 与输入素材要求可能不同。只需要使用本站返回的任务 ID（形如 `task_xxx`）；渠道内部任务 ID 由本站保存，不需要也不应该由你传入。
+下面以 `happywan-ref-gl` 为例；其它 `-gl` 模型同样走 `/v1/videos` 流程，但 `seconds`、`resolution` 与输入素材要求可能不同（`happywan-ref-gl` 只支持 `720p`，此处显式传入 `resolution`，省略时默认也是 `720p`）。只需要使用本站返回的任务 ID（形如 `task_xxx`）；渠道内部任务 ID 由本站保存，不需要也不应该由你传入。
 
 ### 1. 创建任务
 
@@ -56,9 +57,10 @@ curl -sS https://25y.si/v1/videos \\
   -H "Authorization: Bearer $SI_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "model": "happywan-720p-ref-gl",
+    "model": "happywan-ref-gl",
     "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上，镜头缓慢推近",
-    "seconds": 4
+    "seconds": 4,
+    "resolution": "720p"
   }'
 ```
 
@@ -68,7 +70,7 @@ curl -sS https://25y.si/v1/videos \\
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-720p-ref-gl",
+  "model": "happywan-ref-gl",
   "status": "queued",
   "progress": 0,
   "created_at": 1760000000
@@ -92,7 +94,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 {
   "id": "task_xxx",
   "object": "video",
-  "model": "happywan-720p-ref-gl",
+  "model": "happywan-ref-gl",
   "status": "completed",
   "progress": 100,
   "created_at": 1760000000,

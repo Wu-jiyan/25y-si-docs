@@ -50,7 +50,7 @@ sidebar:
 | 文本对话、推理、流式输出 | [Chat Completions](/api/text/chat-completions/)、[Responses API](/api/text/responses/)、[流式响应](/guide/streaming/) | 先用 `GET /v1/models` 确认当前 Key 可用的模型，再把模型 ID 填入请求的 `model` 字段。工具调用与多模态输入分别见[工具调用](/guide/tool-calling/)、[多模态](/guide/multimodal/)。 |
 | 生成或编辑图片 | [图像生成](/api/image/generations/)、[图像编辑](/api/image/edits/) | 是否有可用的图片模型取决于分组与站点上架情况，模型需支持 `image-generation` 端点。 |
 | 语音合成、转写、翻译 | [语音合成](/api/audio/speech/)、[语音转写](/api/audio/transcriptions/)、[语音翻译](/api/audio/translations/) | 可用模型取决于分组与渠道；不要把 DeepSeek 专用 TTS/ASR 当作这些 OpenAI 兼容接口下的模型名。 |
-| 生成视频、轮询任务、取回成片 | [创建视频任务](/api/video/create/)、[查询视频任务](/api/video/status/)、[获取视频内容](/api/video/content/)、[视频任务指南](/guide/video-tasks/) | 视频是异步任务；`POST /v1/videos` 返回任务 ID，轮询到 `status` 为 `completed` 后再取成片。视频模型位于 `视频 返官链`（8 个 `-gl` 官链模型）与 `视频生成`（12 款模型）两个分组，完整清单见[视频任务指南](/guide/video-tasks/)。 |
+| 生成视频、轮询任务、取回成片 | [创建视频任务](/api/video/create/)、[查询视频任务](/api/video/status/)、[获取视频内容](/api/video/content/)、[视频任务指南](/guide/video-tasks/) | 视频是异步任务；`POST /v1/videos` 返回任务 ID，轮询到 `status` 为 `completed` 后再取成片。视频模型位于 `视频 返官链`（8 个 `-gl` 官链模型）与 `视频生成`（12 款模型）两个分组，完整清单与允许分辨率见[视频任务指南](/guide/video-tasks/)；分辨率通过请求参数 `resolution`（或 `size` 别名）选择，不在模型 ID 中。 |
 | 使用搜索或网页抓取工具 | [DeepSeek 搜索](/api/tools/deepseek-search/)、[DeepSeek 抓取](/api/tools/deepseek-fetch/)、[Alpha Search](/api/tools/alpha-search/) | `tools/search` 与 `tools/fetch` 受渠道能力限制，并非所有分组都可用；详见各页的可用性说明。 |
 | 跑音乐、图片批处理等长任务 | [异步任务与产物](/api/tasks/tasks/) | 按任务插件 key 提交，再按任务 ID 轮询并下载产物；使用通用 `/v1/tasks` 接口或各插件声明的专用路由。 |
 | 查模型、分组与价格 | [模型与分组](/start/models-and-groups/)、[模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/) | `GET /v1/models` 按当前 Key 返回可用集合；`GET /api/pricing` 是公开定价数据，两者用途不同。 |
