@@ -23,7 +23,7 @@ Messages 端点主要面向 Claude 系列模型，例如 `claude-opus-5`、`clau
 
 - **两种鉴权头都支持**：`Authorization: Bearer <API_KEY>` 与 Anthropic 原生的 `x-api-key: <API_KEY>` 都能通过网关鉴权。两者同时出现时，以 `x-api-key` 为准（网关会把 `x-api-key` 转为 Bearer 凭证）。建议只传一种，避免误用旧 Key。
 - **`anthropic-version` 不是网关强制要求的头**：缺少它不会导致鉴权失败。请求转发到 Claude 渠道时，网关会透传客户端传入的 `anthropic-version`；如果未传，则默认补齐为 `2023-06-01`。Anthropic 官方 SDK 会自动发送该头。
-- **`anthropic-beta` 可透传**：客户端发送的一个或多个 `anthropic-beta` 请求头会合并后转发给 Claude 渠道。具体 beta 能力是否可用，取决于上游账号、模型与渠道配置。
+- **`anthropic-beta` 可透传**：客户端发送的一个或多个 `anthropic-beta` 请求头会合并后转发给 Claude 渠道。具体 beta 能力是否可用，取决于渠道账号、模型与渠道配置。
 - `x-api-key` 的兼容读取只用于 `/v1/messages`、`/v1/models` 等路径；其他 `/v1/*` 端点请使用 Bearer。完整说明见 [鉴权与密钥](/start/authentication/)。
 
 :::caution[不要混用多个凭证]
@@ -47,7 +47,7 @@ Messages 端点主要面向 Claude 系列模型，例如 `claude-opus-5`、`clau
 | `top_p` | number | 否 | 核采样参数。 |
 | `top_k` | integer | 否 | 仅从概率最高的 K 个 token 中采样；支持情况因模型而异。 |
 | `stop_sequences` | string[] | 否 | 自定义停止序列。 |
-| `thinking` | object | 否 | 扩展思考配置，例如 `{"type":"enabled","budget_tokens":1024}`；自适应思考等模式由支持的模型与上游决定。跨协议渠道可能会调整预算或最大输出长度。 |
+| `thinking` | object | 否 | 扩展思考配置，例如 `{"type":"enabled","budget_tokens":1024}`；自适应思考等模式由支持的模型与渠道决定。跨协议渠道可能会调整预算或最大输出长度。 |
 | `metadata` | object | 否 | 请求元数据，例如 `{"user_id":"user-123"}`，透传给支持的渠道。 |
 
 ### `messages` 与内容块
@@ -61,14 +61,14 @@ Messages 端点主要面向 Claude 系列模型，例如 `claude-opus-5`、`clau
 | `tool_use` | `id`、`name`、`input` | 助手发起的工具调用，位于 `assistant` 消息中。 |
 | `tool_result` | `tool_use_id`、`content`、`is_error`（可选） | 工具执行结果，位于 `user` 消息中，用于回传给模型。 |
 | `thinking` | `thinking`、`signature` | 扩展思考内容，出现在 `assistant` 消息或响应中；多轮工具调用时可原样回传。 |
-| `redacted_thinking` | `data` | 被上游脱敏的思考内容。 |
+| `redacted_thinking` | `data` | 被渠道脱敏的思考内容。 |
 
 工具调用的典型交互是：模型返回 `stop_reason: "tool_use"` 与一个或多个 `tool_use` 块；客户端执行工具后，把结果作为 `tool_result` 块放入下一条 `user` 消息继续请求。工具定义与调用格式的更多说明见 [工具调用](/guide/tool-calling/)。
 
 ### 其他透传字段
 
-- `cache_control` 可用于顶层请求、`system` 内容块或消息内容块，用于 Anthropic 提示缓存；是否生效取决于 Claude 渠道与上游支持，跨协议渠道通常无法保留。
-- `output_config`、`context_management`、`mcp_servers`、`container` 等较新的扩展字段会随原生 Claude 请求转发，但仅在对应上游与渠道支持时生效。
+- `cache_control` 可用于顶层请求、`system` 内容块或消息内容块，用于 Anthropic 提示缓存；是否生效取决于 Claude 渠道支持，跨协议渠道通常无法保留。
+- `output_config`、`context_management`、`mcp_servers`、`container` 等较新的扩展字段会随原生 Claude 请求转发，但仅在对应渠道支持时生效。
 - `inference_geo`、`speed`、`service_tier` 等字段默认会被网关过滤，只有管理员在渠道设置中显式开启后才会透传。
 - 请求体最大 `max_tokens` 受网关上限保护；传入明显异常的超大值会被拒绝。
 
@@ -78,7 +78,7 @@ Messages 端点主要面向 Claude 系列模型，例如 `claude-opus-5`、`clau
 
 ## 响应结构
 
-非流式请求返回 Anthropic `message` 对象。原生 Claude 渠道会尽量原样转发上游响应，因此可能包含比下表更多的上游字段。
+非流式请求返回 Anthropic `message` 对象。原生 Claude 渠道会尽量原样转发渠道响应，因此可能包含比下表更多的渠道字段。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ Messages 端点主要面向 Claude 系列模型，例如 `claude-opus-5`、`clau
 | `stop_sequence` | 命中 `stop_sequences` 中的停止序列。 |
 | `tool_use` | 模型请求调用工具，需要客户端执行后继续对话。 |
 | `pause_turn` | 长时间运行的托管工具或轮次暂停，可将响应继续回传。 |
-| `refusal` | 模型基于安全策略拒绝回答；具体是否出现由模型与上游决定。 |
+| `refusal` | 模型基于安全策略拒绝回答；具体是否出现由模型与渠道决定。 |
 
 `usage` 的常用字段：
 
@@ -113,7 +113,7 @@ Messages 端点主要面向 Claude 系列模型，例如 `claude-opus-5`、`clau
 | `cache_creation` | 可选，按 `ephemeral_5m_input_tokens` 与 `ephemeral_1h_input_tokens` 细分缓存写入。 |
 | `output_tokens_details.thinking_tokens` | 可选，输出中的思考 token 数。 |
 
-计费以网关的最终结算记录为准；上游未返回完整用量时，网关可能按估算补足计费统计，不应把估算值当作上游返回的原始 usage。
+计费以网关的最终结算记录为准；渠道未返回完整用量时，网关可能按估算补足计费统计，不应把估算值当作渠道返回的原始 usage。
 
 ### 非流式响应示例
 
@@ -163,14 +163,14 @@ Messages 端点主要面向 Claude 系列模型，例如 `claude-opus-5`、`clau
 | `content_block_stop` | 当前 `index` 对应的内容块结束。 |
 | `message_delta` | 携带最终的 `delta.stop_reason`、`delta.stop_sequence` 以及累计的 `usage`（通常为 `output_tokens`）。 |
 | `message_stop` | 整条消息结束。 |
-| `ping` | 上游或网关发送的心跳事件。 |
+| `ping` | 渠道或网关发送的心跳事件。 |
 | `error` | 流中出错时返回的错误事件，`error.type` 与 `error.message` 描述原因。 |
 
 补充说明：
 
 - **工具调用的增量**：`tool_use` 内容块通过多个 `input_json_delta` 事件拼接出 JSON 参数，最终在 `content_block_stop` 时结束。客户端应按 `index` 聚合分片。
 - **思考内容**：启用扩展思考后可能出现 `thinking_delta`，并伴随 `signature_delta`；多轮对话回传思考块时需要保留签名。
-- **usage 补全**：在原生 Claude 流式链路中，网关在必要时会补全 `message_delta.usage` 中的 `input_tokens` 与缓存统计，避免部分上游只在 `message_start` 或只在 `message_delta` 中给出完整信息。
+- **usage 补全**：在原生 Claude 流式链路中，网关在必要时会补全 `message_delta.usage` 中的 `input_tokens` 与缓存统计，避免部分渠道只在 `message_start` 或只在 `message_delta` 中给出完整信息。
 - **心跳注释**：网关可能插入以 `:` 开头的 SSE 注释行（如 `: PING`）用于保活。按 SSE 规范，客户端应忽略无法识别的事件或注释行。
 - **结束判断**：以 `message_stop` 作为正常结束标记；如果收到 `error` 事件或连接提前关闭，应按中断处理。Anthropic 格式不会发送 OpenAI 风格的 `data: [DONE]`。
 
@@ -202,7 +202,7 @@ data: {"type":"message_stop"}
 
 ## 错误响应
 
-进入转发阶段后的错误遵循 Anthropic 错误结构，HTTP 状态码与上游或网关判断保持一致：
+进入转发阶段后的错误遵循 Anthropic 错误结构，HTTP 状态码与渠道或网关判断保持一致：
 
 ```json
 {
@@ -218,12 +218,12 @@ data: {"type":"message_stop"}
 
 | 状态码 | 常见原因 |
 | --- | --- |
-| `400` | 请求体不是合法 JSON，缺少 `model` 或 `messages`，`max_tokens` 非法，或上游认为参数错误。 |
+| `400` | 请求体不是合法 JSON，缺少 `model` 或 `messages`，`max_tokens` 非法，或渠道认为参数错误。 |
 | `401` | 未提供 API Key，或 Key 无效、已过期、已禁用、固定额度耗尽。 |
 | `403` | Key 的 IP 白名单不匹配、无权访问所选分组、用户被封禁、账户余额或订阅额度不足，或 Key 的模型限制不允许该模型。 |
 | `404` | 路径错误（例如把 base URL 配成了带 `/v1` 的地址，最终请求到 `/v1/v1/messages`）。 |
-| `429` | 触发请求频率、并发限制，或上游限流。 |
-| `500` / `502` / `503` | 网关内部错误、没有可用渠道或上游服务异常；流已开始后可能以 `error` 事件返回。 |
+| `429` | 触发请求频率、并发限制，或渠道限流。 |
+| `500` / `502` / `503` | 网关内部错误、没有可用渠道、渠道服务异常；流已开始后可能以 `error` 事件返回。 |
 
 完整错误码与限流说明见 [错误与限流](/start/errors-and-rate-limits/)。
 

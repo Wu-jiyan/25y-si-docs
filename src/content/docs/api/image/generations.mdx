@@ -32,9 +32,9 @@ curl https://25y.si/v1/images/generations \\
 
 ## 模型支持
 
-`model` 必须是当前 API Key 所属分组已开放、且上游渠道实际支持图像生成接口的模型。可用模型、所属分组与端点类型会随站点上架情况变化，请以 [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)与模型页为准。
+`model` 必须是当前 API Key 所属分组已开放、且渠道实际支持图像生成接口的模型。可用模型、所属分组与端点类型会随站点上架情况变化，请以 [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)与模型页为准。
 
-当前河图 Gemini 生图渠道公开上架 4 款 Gemini 图像模型：`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`（旧的后缀型号 `nano-banana-pro-*` / `nano-banana2-*` 已隐藏下架）。四款均按 `quality` 档位（`1K`/`2K`/`4K`）动态计费，其中 1K 与 2K 同价、4K 更高；具体可见性、单价与默认档位以 `/api/pricing`、模型页与模型说明实时为准。
+当前 Gemini 生图渠道公开上架 4 款 Gemini 图像模型：`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`（旧的后缀型号 `nano-banana-pro-*` / `nano-banana2-*` 已隐藏下架）。四款均按 `quality` 档位（`1K`/`2K`/`4K`）动态计费，其中 1K 与 2K 同价、4K 更高；具体可见性、单价与默认档位以 `/api/pricing`、模型页与模型说明实时为准。
 
 不同模型的差异主要体现在：
 
@@ -49,7 +49,7 @@ curl https://25y.si/v1/images/generations \\
 
 ### Midjourney 专用参数
 
-河图 Midjourney 渠道当前在 `Midjourney 生图` 分组（分组倍率 `1`）上架 `midjourney` 与 `midjourney-niji8`，同样通过本页的 `POST /v1/images/generations` 调用。除 `prompt` 等通用字段外：
+Midjourney 生图渠道当前在 `Midjourney 生图` 分组（分组倍率 `1`）上架 `midjourney` 与 `midjourney-niji8`，同样通过本页的 `POST /v1/images/generations` 调用。除 `prompt` 等通用字段外：
 
 - `midjourney`：通过 `speed` 选择快/慢档，可选 `"relax"`（默认，省略即 Relax）或 `"fast"`；暂不支持 Turbo。默认版本 8.2，需要 V9 时在 `prompt` 末尾加 `--v 9`。
 - `midjourney-niji8`：动漫与东方二次元风格，通过 `quality` 选择 `auto`（默认）或 `hd`；HD 不支持 `7:1`/`1:7`/`14:1`/`1:14` 画幅，且不支持 `mask`。
@@ -64,21 +64,21 @@ curl https://25y.si/v1/images/generations \\
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `model` | string | 是 | 当前分组可用的图像生成模型。 |
-| `prompt` | string | 是 | 图像描述。语言、长度限制与是否支持负面提示由模型决定；过长的提示词可能被截断或被上游拒绝。 |
+| `prompt` | string | 是 | 图像描述。语言、长度限制与是否支持负面提示由模型决定；过长的提示词可能被截断或被渠道拒绝。 |
 | `n` | integer | 否 | 生成张数。取值 1–128，默认 1；并非所有模型支持大于 1，部分模型一次仅生成 1 张。请求数量会直接影响计费张数。Midjourney 渠道固定为 `1`，见上文「Midjourney 专用参数」。 |
 | `size` | string | 否 | 输出尺寸，常见形式为 `1024x1024`、`1536x1024`、`1024x1536` 等，必须用字符 `x` 分隔，不能写乘号 `×`。可用取值由模型决定；不传时由模型使用默认尺寸。按分辨率档位计费的模型会用尺寸折算计费档位。 |
-| `quality` | string | 否 | 质量或分辨率档位。取值因模型而异：OpenAI 图像模型常见 `auto`、`low`、`medium`、`high`、`standard`、`hd`；当前四款 Gemini 生图模型（`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`）按输出档位计费，可使用 `1K`、`2K`、`4K`（不区分大小写，如 `2K`、`4k`）。其中 `gemini-nano-banana-2.1` 与 `gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro` 与 `gemini-nano-banana-2` 由渠道按 `quality` 动态映射上游 SKU，1K 为默认档位。`gemini-nano-banana-3` 当前仅配置 `1K`/`2K`/`4K`，8K 未配置。传了模型不支持的值可能被忽略或返回 400。 |
-| `response_format` | string | 否 | 响应中图片的返回形式：`url`（返回可下载的图片链接）或 `b64_json`（返回 Base64 编码的图片数据）。是否两种都支持由模型与上游决定；不传时使用模型默认行为。 |
+| `quality` | string | 否 | 质量或分辨率档位。取值因模型而异：OpenAI 图像模型常见 `auto`、`low`、`medium`、`high`、`standard`、`hd`；当前四款 Gemini 生图模型（`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`）按输出档位计费，可使用 `1K`、`2K`、`4K`（不区分大小写，如 `2K`、`4k`）。其中 `gemini-nano-banana-2.1` 与 `gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro` 与 `gemini-nano-banana-2` 由渠道按 `quality` 动态映射具体 SKU，1K 为默认档位。`gemini-nano-banana-3` 当前仅配置 `1K`/`2K`/`4K`，8K 未配置。传了模型不支持的值可能被忽略或返回 400。 |
+| `response_format` | string | 否 | 响应中图片的返回形式：`url`（返回可下载的图片链接）或 `b64_json`（返回 Base64 编码的图片数据）。是否两种都支持由模型与渠道决定；不传时使用模型默认行为。 |
 | `background` | string | 否 | 背景控制，例如 `transparent`、`opaque`、`auto`，仅部分图像模型支持透明背景。 |
 | `output_format` | string | 否 | 输出图片格式，例如 `png`、`jpeg`、`webp`，仅部分模型支持；支持的格式与默认值以模型为准。 |
 | `output_compression` | integer | 否 | 输出压缩质量（通常用于 JPEG/WebP 等有损格式），仅部分模型支持。 |
 | `style` | string | 否 | 风格提示，仅部分模型支持（如 `vivid`、`natural`）；其他模型可能忽略。 |
-| `user` | string | 否 | 终端用户标识，网关原样转发，用于上游的滥用监测等场景；是否生效取决于上游。 |
-| `stream`、`partial_images` | 视模型而定 | 否 | 部分模型支持流式返回中间结果；是否支持与事件格式以上游说明为准，普通模型请勿依赖。 |
-| `watermark`、`moderation`、`input_fidelity` 等 | 视模型而定 | 否 | 模型特有的扩展选项。仅在对应模型/渠道支持时生效，未支持字段可能被忽略或被上游拒绝。 |
+| `user` | string | 否 | 终端用户标识，网关原样转发，用于渠道的滥用监测等场景；是否生效取决于渠道。 |
+| `stream`、`partial_images` | 视模型而定 | 否 | 部分模型支持流式返回中间结果；是否支持与事件格式以渠道说明为准，普通模型请勿依赖。 |
+| `watermark`、`moderation`、`input_fidelity` 等 | 视模型而定 | 否 | 模型特有的扩展选项。仅在对应模型/渠道支持时生效，未支持字段可能被忽略或被渠道拒绝。 |
 
-:::note[字段接受不等于上游生效]
-网关会将上述字段转发给上游，但具体模型可能读取不同的子集。未在模型说明中列出的字段不要作为稳定能力依赖。对按分辨率计费的模型，`quality` 与 `size` 同时出现时如何取档位、默认档位是什么，均以对应模型页与定价页说明为准。
+:::note[字段接受不等于渠道生效]
+网关会将上述字段转发给渠道，但具体模型可能读取不同的子集。未在模型说明中列出的字段不要作为稳定能力依赖。对按分辨率计费的模型，`quality` 与 `size` 同时出现时如何取档位、默认档位是什么，均以对应模型页与定价页说明为准。
 :::
 
 ## 响应
@@ -112,29 +112,29 @@ curl https://25y.si/v1/images/generations \\
 | --- | --- | --- |
 | `created` | integer | 响应创建时间（Unix 秒）。 |
 | `data` | object[] | 生成结果数组；每个元素对应一张实际返回的图片。 |
-| `data[].url` | string | 仅当上游以 URL 形式返回时存在。链接可能有时效，下载后请转存到自己的存储。 |
-| `data[].b64_json` | string | 仅当上游以 Base64 形式返回时存在。将 Base64 解码后即为图片字节；大图会显著增加响应体积。 |
+| `data[].url` | string | 仅当渠道以 URL 形式返回时存在。链接可能有时效，下载后请转存到自己的存储。 |
+| `data[].b64_json` | string | 仅当渠道以 Base64 形式返回时存在。将 Base64 解码后即为图片字节；大图会显著增加响应体积。 |
 | `data[].revised_prompt` | string | 可选。部分模型会把提示词改写或扩写后再生成，并在该字段返回实际使用的提示词；其他模型可能不返回。 |
-| `usage`、`metadata` 等 | object | 可选扩展。部分上游会额外返回 `usage`（如 token 统计）或 `metadata`，结构与是否返回取决于模型。 |
+| `usage`、`metadata` 等 | object | 可选扩展。部分渠道会额外返回 `usage`（如 token 统计）或 `metadata`，结构与是否返回取决于模型。 |
 
 注意：
 
-- 同一个 `data[]` 元素通常只会出现 `url` 或 `b64_json` 中的一种，具体取决于 `response_format` 与上游实现；客户端应同时兼容缺失，不要假设二者总是一起出现。
-- `data[]` 的长度可能小于请求的 `n`，例如生成被过滤、模型一次只能出 1 张或上游部分失败；请按实际返回逐项处理。
+- 同一个 `data[]` 元素通常只会出现 `url` 或 `b64_json` 中的一种，具体取决于 `response_format` 与渠道实现；客户端应同时兼容缺失，不要假设二者总是一起出现。
+- `data[]` 的长度可能小于请求的 `n`，例如生成被过滤、模型一次只能出 1 张或渠道部分失败；请按实际返回逐项处理。
 - `url` 指向的托管地址可能过期或需要公开访问。不要把它当作永久资源地址直接暴露给最终用户。
-- 本页描述的是 OpenAI 兼容返回结构；个别上游可能附加额外字段，以上游实际返回为准。
+- 本页描述的是 OpenAI 兼容返回结构；个别渠道可能附加额外字段，以渠道实际返回为准。
 
 ## 计费
 
 图像生成通常按**实际生成的图片张数**计费，但不同模型的计价维度不完全相同：
 
-- **按张固定价**：每张图片一个单价，实际计费张数通常以实际生成的图片数量为准（可能等于请求的 `n`，也可能因上游返回不同而异），重试会额外产生请求与费用。
-- **按分辨率/质量档位计价**：上述四款 Gemini 生图模型均按 `quality` 档位（`1K`/`2K`/`4K`）动态计费，1K 与 2K 同价、4K 更高；`image_count` 由请求的 `n` 决定。`gemini-nano-banana-2.1`、`gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro`、`gemini-nano-banana-2` 由渠道按 `quality` 动态映射上游 SKU（1K 为默认）。`gemini-nano-banana-3` 当前仅配置 `1K`/`2K`/`4K`，8K 未配置。具体档位划分、默认档位与单价以模型页和[模型定价数据](/api/models/pricing/)实时为准，本页不写死金额。
+- **按张固定价**：每张图片一个单价，实际计费张数通常以实际生成的图片数量为准（可能等于请求的 `n`，也可能因渠道返回不同而异），重试会额外产生请求与费用。
+- **按分辨率/质量档位计价**：上述四款 Gemini 生图模型均按 `quality` 档位（`1K`/`2K`/`4K`）动态计费，1K 与 2K 同价、4K 更高；`image_count` 由请求的 `n` 决定。`gemini-nano-banana-2.1`、`gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro`、`gemini-nano-banana-2` 由渠道按 `quality` 动态映射具体 SKU（1K 为默认）。`gemini-nano-banana-3` 当前仅配置 `1K`/`2K`/`4K`，8K 未配置。具体档位划分、默认档位与单价以模型页和[模型定价数据](/api/models/pricing/)实时为准，本页不写死金额。
 - **按次（按组）**：当前 Midjourney 生图渠道的 `midjourney` 与 `midjourney-niji8` 每次成功请求按组计费一次，每次返回一组 4 张图不计为 4 次；`midjourney` 按 `speed` 分档（`relax` 默认档与 `fast` 档单价不同），`midjourney-niji8` 当前 `auto`/`hd` 同价按次。具体价格以模型页和[模型定价数据](/api/models/pricing/)实时为准，详见 [Midjourney 生图指南](/guide/midjourney/)。
 - **按 token 或混合维度**：少数模型可能按输入/输出 token 或组合维度计价，具体规则由平台配置决定。
 
 :::note[关于 `image_count`]
-在计费与日志中可能看到 `image_count` 字段，它表示本次实际用于计费的图片数量，**不是需要你在请求体里传入的字段**。通常它由 `n`（以及个别模型上游返回的实际生成数量）决定；请以账单记录为准。
+在计费与日志中可能看到 `image_count` 字段，它表示本次实际用于计费的图片数量，**不是需要你在请求体里传入的字段**。通常它由 `n`（以及个别渠道返回的实际生成数量）决定；请以账单记录为准。
 :::
 
 本页不写死任何价格、倍率或档位金额。请以[模型定价数据](/api/models/pricing/)、模型页与[模型广场](https://25y.si/pricing)的实时信息为准；分组倍率与可用范围见[模型与分组](/start/models-and-groups/)。
@@ -212,13 +212,13 @@ for index, item in enumerate(payload.get("data", [])):
 | --- | --- | --- |
 | `400`，参数校验错误 | 缺少 `model` 或 `prompt`；`size` 使用了 `×`；`n` 超出 1–128；`quality` 或 `size` 不被该模型支持；指定了不支持的字段值。 | 按错误 `message` 修正参数；先用最小参数集测试，再逐项添加可选字段。 |
 | `400`，Midjourney 参数被拒（如 `invalid_media_option`） | `midjourney` 的 `speed` 不是 `relax`/`fast`；`n` 不是 `1`；`images` 超过 4 张或不是 HTTPS URL 数组；`midjourney-niji8` 使用了不支持的 `mask` 或极端画幅。 | 按 [Midjourney 生图指南](/guide/midjourney/) 修正 `speed`、`n=1`、`images` 与 `quality`；参考图使用 HTTPS 数组而不是上传。 |
-| `400`，内容被拦截或拒绝 | 提示词触发上游内容安全策略，或上游返回审核错误。 | 调整提示词与素材；不要原样反复重试。 |
+| `400`，内容被拦截或拒绝 | 提示词触发渠道内容安全策略，或渠道返回审核错误。 | 调整提示词与素材；不要原样反复重试。 |
 | `401` | 未带 Key、Key 无效或已过期。 | 检查 `Authorization` 与 Key 状态。 |
 | `403` / `404` / 模型不可用 | Key 所在分组未开放该图像模型，或所选渠道不提供 `/v1/images/generations`。 | 用[模型列表](/api/models/list-models/)确认模型可见；检查 Key 分组；换用实际支持的模型。 |
-| `429` | 触发速率/并发限制或上游繁忙。 | 读取 `Retry-After`，降低并发并按指数退避重试。 |
-| `5xx` / 超时 | 网关或上游临时异常，或生成耗时超过连接超时。 | 生成请求可能已经在上游执行并计费，重试前评估重复计费风险；为客户端设置足够长的读取超时。 |
-| 响应没有 `data`、或某元素既无 `url` 也无 `b64_json` | 上游返回结构不同、内容被过滤或部分失败。 | 记录完整响应以便排查；检查 `data[]` 实际内容，必要时更换模型或调整提示词。 |
-| `url` 下载失败或过期 | 上游 `url` 有时效或需要公网访问。 | 生成后立即下载转存；优先让上游返回 `b64_json`（若模型支持）。 |
+| `429` | 触发速率/并发限制或渠道繁忙。 | 读取 `Retry-After`，降低并发并按指数退避重试。 |
+| `5xx` / 超时 | 网关或渠道临时异常，或生成耗时超过连接超时。 | 生成请求可能已经在渠道执行并计费，重试前评估重复计费风险；为客户端设置足够长的读取超时。 |
+| 响应没有 `data`、或某元素既无 `url` 也无 `b64_json` | 渠道返回结构不同、内容被过滤或部分失败。 | 记录完整响应以便排查；检查 `data[]` 实际内容，必要时更换模型或调整提示词。 |
+| `url` 下载失败或过期 | 渠道 `url` 有时效或需要公网访问。 | 生成后立即下载转存；优先让渠道返回 `b64_json`（若模型支持）。 |
 
 补充建议：
 

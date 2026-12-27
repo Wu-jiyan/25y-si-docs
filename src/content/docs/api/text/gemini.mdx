@@ -56,7 +56,7 @@ Gemini 原生路径（以 `/v1beta/models` 开头）支持以下三种凭证传�
 | `contents` | array | 是 | 对话内容数组，元素包含 `role` 与 `parts`。`role` 取 `user` 或 `model`；首条未指定 `role` 时默认按 `user` 处理。 |
 | `systemInstruction` | object | 否 | 系统指令，形如 `{"parts":[{"text":"..."}]}`；也接受 `system_instruction`。 |
 | `generationConfig` | object | 否 | 生成参数，见下表；省略时使用模型默认值。 |
-| `safetySettings` | array | 否 | 安全过滤设置，元素为 `{"category":"HARM_CATEGORY_...","threshold":"BLOCK_..."}`；具体类别与阈值由上游模型支持。 |
+| `safetySettings` | array | 否 | 安全过滤设置，元素为 `{"category":"HARM_CATEGORY_...","threshold":"BLOCK_..."}`；具体类别与阈值由具体模型支持。 |
 | `tools` | array | 否 | 工具声明数组。自定义函数工具形如 `{"functionDeclarations":[{"name":"...","description":"...","parameters":{...}}]}`；内置工具（如 `googleSearch`、`urlContext`、`codeExecution`）能否使用取决于渠道与模型。 |
 | `toolConfig` | object | 否 | 工具调用配置，如 `{"functionCallingConfig":{"mode":"AUTO","allowedFunctionNames":["..."]}}`；`mode` 可为 `AUTO`、`ANY`、`NONE`（具体支持以模型为准）。 |
 
@@ -69,7 +69,7 @@ Gemini 原生路径（以 `/v1beta/models` 开头）支持以下三种凭证传�
 | `fileData` | `{"fileData":{"mimeType":"image/jpeg","fileUri":"https://..."}}` | 通过 URL 或已上传文件引用媒体，是否支持取决于模型与渠道。 |
 | `functionCall` | `{"functionCall":{"name":"get_weather","args":{"city":"上海"}}}` | 模型发起的函数调用（通常出现在响应中，也可回传历史）。 |
 | `functionResponse` | `{"functionResponse":{"name":"get_weather","response":{"temperature":22}}}` | 客户端回传的函数执行结果。 |
-| `executableCode` / `codeExecutionResult` | 见对应上游模型文档 | 代码执行类工具的输出与结果，仅支持代码执行的模型可用。 |
+| `executableCode` / `codeExecutionResult` | 见对应模型文档 | 代码执行类工具的输出与结果，仅支持代码执行的模型可用。 |
 
 ### `generationConfig` 常用字段
 
@@ -82,12 +82,12 @@ Gemini 原生路径（以 `/v1beta/models` 开头）支持以下三种凭证传�
 | `candidateCount` | integer | 候选项数量；多数对话模型仅支持 1。 |
 | `stopSequences` | string[] | 停止序列。 |
 | `responseMimeType` | string | 响应媒体类型，例如 `application/json` 用于 JSON 模式。 |
-| `responseSchema` / `responseJsonSchema` | object | 结构化输出 schema，与 `responseMimeType` 配合使用；支持情况按模型与上游而定。 |
+| `responseSchema` / `responseJsonSchema` | object | 结构化输出 schema，与 `responseMimeType` 配合使用；支持情况按模型与渠道而定。 |
 | `presencePenalty` / `frequencyPenalty` | number | 存在惩罚与频率惩罚。 |
-| `seed` | integer | 随机种子，支持的取值范围取决于上游。 |
+| `seed` | integer | 随机种子，支持的取值范围取决于渠道。 |
 | `thinkingConfig` | object | 思考配置，如 `{"thinkingBudget":1024,"includeThoughts":true}`；也可用 `thinkingLevel` 指定思考档位。仅支持思考配置的模型生效，网关会按模型归一化部分取值。 |
 | `mediaResolution` | string | 媒体解析档位（图片/视频 token 计费与输入分辨率相关时使用）。 |
-| `responseModalities` | string[] | 输出模态，如 `["TEXT"]`；多模态输出模型可按上游支持设置。 |
+| `responseModalities` | string[] | 输出模态，如 `["TEXT"]`；多模态输出模型可按渠道支持情况设置。 |
 | `speechConfig` / `imageConfig` | object | 语音或图像输出的扩展配置，仅对应多模态模型支持。 |
 
 ### 请求示例
@@ -112,7 +112,7 @@ Gemini 原生路径（以 `/v1beta/models` 开头）支持以下三种凭证传�
 
 ## 文本生成响应
 
-非流式请求返回 `GenerateContentResponse` 结构。原生 Gemini 渠道会尽量原样转发上游响应，因此实际响应可能还包含 `modelVersion`、`responseId` 等字段。
+非流式请求返回 `GenerateContentResponse` 结构。原生 Gemini 渠道会尽量原样转发渠道响应，因此实际响应可能还包含 `modelVersion`、`responseId` 等字段。
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
@@ -168,7 +168,7 @@ Gemini 原生路径（以 `/v1beta/models` 开头）支持以下三种凭证传�
 POST https://25y.si/v1beta/models/gemini-4-neon:streamGenerateContent?alt=sse
 ```
 
-网关会向上游请求 SSE 流，并向客户端返回 `Content-Type: text/event-stream`。响应由若干 `data:` 行组成，每一行都是一个完整的 JSON 分片，结构与上面的非流式响应相同（`candidates` 中逐片出现 `parts[].text`，最后一片带 `finishReason`，`usageMetadata` 可能在最后或各片中累计给出）。
+网关会向渠道请求 SSE 流，并向客户端返回 `Content-Type: text/event-stream`。响应由若干 `data:` 行组成，每一行都是一个完整的 JSON 分片，结构与上面的非流式响应相同（`candidates` 中逐片出现 `parts[].text`，最后一片带 `finishReason`，`usageMetadata` 可能在最后或各片中累计给出）。
 
 ```text title="Gemini 原生 SSE 节选"
 data: {"candidates":[{"content":{"role":"model","parts":[{"text":"API 网关是"}]},"index":0}]}
@@ -218,7 +218,7 @@ data: {"candidates":[{"content":{"role":"model","parts":[{"text":"统一接入�
 }
 ```
 
-批量请求的条数上限与单条文本长度限制由上游模型与渠道决定；超出时上游会返回错误。
+批量请求的条数上限与单条文本长度限制由所选模型与渠道决定；超出时渠道会返回错误。
 
 ```bash title="terminal · Gemini 原生向量" frame="terminal"
 curl "https://25y.si/v1beta/models/${GEMINI_EMBED_MODEL}:embedContent" \
@@ -339,7 +339,7 @@ curl https://25y.si/v1beta/models/gemini-4-neon:generateContent \
   }'
 ```
 
-不同上游对 `parameters` 的 schema 大小写与关键字支持可能不同（有的同时接受小写 JSON Schema），以实际模型返回为准。
+不同渠道对 `parameters` 的 schema 大小写与关键字支持可能不同（有的同时接受小写 JSON Schema），以实际模型返回为准。
 
 ### Python：直接调用原生端点
 
@@ -373,7 +373,7 @@ print(data["candidates"][0]["content"]["parts"][0]["text"])
 
 ## 错误与注意事项
 
-网关在转发阶段返回的错误体为 OpenAI 风格的 `error` 对象（包括 Gemini 原生入口）；如渠道或上游配置了其他透传行为，以实际响应为准。
+网关在转发阶段返回的错误体为 OpenAI 风格的 `error` 对象（包括 Gemini 原生入口）；如渠道配置了其他透传行为，以实际响应为准。
 
 ```json
 {
@@ -386,21 +386,21 @@ print(data["candidates"][0]["content"]["parts"][0]["text"])
 }
 ```
 
-上游 Gemini 返回错误（如 400、429、503）时，网关会保留其 HTTP 状态码并转换为上述结构。常见状态码：
+Gemini 渠道返回错误（如 400、429、503）时，网关会保留其 HTTP 状态码并转换为上述结构。常见状态码：
 
 | 状态码 | 常见原因 |
 | --- | --- |
-| `400` | 请求体不是合法 JSON、缺少 `contents`、`maxOutputTokens` 非法、上游拒绝参数，或渠道不支持当前动作。 |
+| `400` | 请求体不是合法 JSON、缺少 `contents`、`maxOutputTokens` 非法、渠道拒绝参数，或渠道不支持当前动作。 |
 | `401` | 未提供密钥，或密钥无效、过期、被禁用、固定额度耗尽。 |
 | `403` | IP 不在 Key 的白名单内、无权访问当前分组、账号被封禁、账户余额或订阅额度不足，或 Key 的模型限制不允许该模型。 |
 | `404` | 路径或模型名格式错误、路径中 `:action` 拼写错误、调用了未实现的 `:countTokens`，或模型不在当前 Key 可用分组中（常见 `model_not_found`，也可能为 `503`）。 |
-| `429` | 触发请求频率、并发限制，或上游限流。 |
-| `500` / `502` / `503` | 没有可用渠道、渠道不支持该模型的 Gemini 协议、或上游暂时不可用。 |
+| `429` | 触发请求频率、并发限制，或渠道限流。 |
+| `500` / `502` / `503` | 没有可用渠道、渠道不支持该模型的 Gemini 协议、或渠道暂时不可用。 |
 
 :::caution[注意事项]
 - **模型与分组限制**：原生 Gemini 入口只对配置了 Gemini 协议的模型/渠道可用。模型列表中不存在、当前分组未启用、或对应渠道只实现了 OpenAI 协议的模型，调用会失败。请以模型列表和实际渠道为准。
 - **协议特有字段**：`safetySettings`、`thinkingConfig`、内置工具、`responseSchema`、`fileData`、`mediaResolution` 等原生字段仅在原生 Gemini 渠道上保证按 Gemini 语义传递；经其他渠道转换时可能丢失、降级或被拒绝。
-- **流式取消**：客户端主动断开连接后，上游会停止生成；请根据业务需要处理已生成的 `usageMetadata` 与计费记录。
+- **流式取消**：客户端主动断开连接后，渠道会停止生成；请根据业务需要处理已生成的 `usageMetadata` 与计费记录。
 - **密钥安全**：不要把 `key` 查询参数形式的地址分享给他人或写入前端代码；优先使用 `x-goog-api-key` 或 Bearer 请求头。
 :::
 

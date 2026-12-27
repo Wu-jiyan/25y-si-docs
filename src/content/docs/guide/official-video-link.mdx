@@ -1,13 +1,13 @@
 ---
 title: 官链视频说明
-description: 了解 llm2 渠道 -gl 官链视频模型：完成响应中的 url/video_url 是什么、如何直接下载官方签名直链、为何仍通过本站鉴权与计费，以及官链失效时用 /content 代理兜底。
+description: 了解 -gl 官链视频模型：完成响应中的 url/video_url 是什么、如何直接下载官方签名直链、为何仍通过本站鉴权与计费，以及官链失效时用 /content 代理兜底。
 sidebar:
   order: 7
 ---
 
 ## 什么是官链
 
-“官链”是指视频生成任务完成后，由上游直接返回的**官方签名下载直链**。在二五云SI 中，llm2 上游渠道会对 `-gl` 系列视频模型在任务完成时返回这类直链；本站通过标准视频任务响应中的 `url` 与 `video_url` 字段原样转发，不修改、不二次签名，也不把链接内容重新托管。
+“官链”是指视频生成任务完成后，由渠道直接返回的**官方签名下载直链**。在二五云SI 中，官链渠道会对 `-gl` 系列视频模型在任务完成时返回这类直链；本站通过标准视频任务响应中的 `url` 与 `video_url` 字段原样转发，不修改、不二次签名，也不把链接内容重新托管。
 
 因此，官链模型与普通视频模型的区别只体现在**完成后的取片方式**：
 
@@ -22,29 +22,29 @@ sidebar:
 
 ## 当前支持范围
 
-官链能力由 **llm2 渠道上带 `-gl` 后缀的视频模型**提供。当前 `返官链 视频` 分组已上架 **8 个 llm2 `-gl` 模型**（当前 `/api/pricing` 中该分组的 `group_ratio` 为 `1`，`group_meta` badge 为 `按秒/按条`，`usable_group` 说明为「官渠返官链！ 视频生成 按秒/按条计费」）：
+官链能力由 **带 `-gl` 后缀的视频模型**提供。当前 `返官链 视频` 分组已上架 **8 个 `-gl` 模型**（当前 `/api/pricing` 中该分组的 `group_ratio` 为 `1`，`group_meta` badge 为 `按秒/按条`，`usable_group` 说明为「官渠返官链！ 视频生成 按秒/按条计费」）：
 
 - `seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`（Seedance 2.0 三款，4–15 秒，按秒计费）
 - `seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`muse2.0-gl`（4–30 秒，按秒计费）
 - `seedance2.6-flash-720p-ref-call-gl`（4–30 秒，按次固定价，支持省略 `seconds`；若传入需为 4–30 的整数）
 - `happywan-720p-ref-gl`（4–45 秒，按秒计费）
 
-以上模型均走 `/v1/videos`，支持 `openai-video` 端点；官链是 llm2 `-gl` 渠道在完成响应顶层返回的 `url` / `video_url`，`/content` 仍可代理下载。除按次的 `seedance2.6-flash-720p-ref-call-gl` 可省略 `seconds` 外，其余按秒模型都必须显式传入整数 `seconds`（范围见上），以对应模型说明和插件为准。实际可见性与分组请以实时[模型列表](/api/models/list-models/)、`/api/pricing` 和模型页为准。本页示例使用 `happywan-720p-ref-gl`。
+以上模型均走 `/v1/videos`，支持 `openai-video` 端点；官链是 `-gl` 渠道在完成响应顶层返回的 `url` / `video_url`，`/content` 仍可代理下载。除按次的 `seedance2.6-flash-720p-ref-call-gl` 可省略 `seconds` 外，其余按秒模型都必须显式传入整数 `seconds`（范围见上），以对应模型说明和插件为准。实际可见性与分组请以实时[模型列表](/api/models/list-models/)、`/api/pricing` 和模型页为准。本页示例使用 `happywan-720p-ref-gl`。
 
-`-gl` 只是命名上的识别特征，是否真正返回官链最终取决于**该模型在调用时的实际响应是否包含 `url` 或 `video_url`**。其它视频模型、非 llm2 渠道或普通渠道不属于官链范围，其完成响应不保证包含这两个字段。
+`-gl` 只是命名上的识别特征，是否真正返回官链最终取决于**该模型在调用时的实际响应是否包含 `url` 或 `video_url`**。其它视频模型、非官链渠道或普通渠道不属于官链范围，其完成响应不保证包含这两个字段。
 
 | 场景 | 完成响应是否可能带 `url`/`video_url` | 取片方式 |
 | --- | --- | --- |
-| llm2 `-gl` 官链模型，任务 `completed` | 可能返回；`url` 与 `video_url` 通常同时存在且内容相同 | 优先直连官链下载；失败时用 `/content` 兜底 |
+| `-gl` 官链模型，任务 `completed` | 可能返回；`url` 与 `video_url` 通常同时存在且内容相同 | 优先直连官链下载；失败时用 `/content` 兜底 |
 | 其它视频模型或非官链渠道 | 不保证，通常没有 | 使用 `GET /v1/videos/{task_id}/content` 代理下载 |
 | 任务仍在 `queued` / `in_progress` | 没有成片链接 | 继续轮询，不要尝试拼接或猜测链接 |
 | 任务 `failed` | 不应有可用成片链接 | 停止轮询，按失败原因处理 |
 
-调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点，并核对 `enable_groups` 是否包含 `返官链 视频`。当前已上架的 8 个 llm2 `-gl` 模型均位于 `返官链 视频` 分组且都走 `/v1/videos`；除按次的 `seedance2.6-flash-720p-ref-call-gl` 可省略 `seconds` 外，按秒模型需要显式传入整数 `seconds`：Seedance 2.0 三款 4–15 秒，`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`muse2.0-gl` 4–30 秒，`happywan-720p-ref-gl` 4–45 秒。输入素材与按秒或按次计费差异以对应模型说明和定价为准，不要假设全部相同。
+调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点，并核对 `enable_groups` 是否包含 `返官链 视频`。当前已上架的 8 个 `-gl` 模型均位于 `返官链 视频` 分组且都走 `/v1/videos`；除按次的 `seedance2.6-flash-720p-ref-call-gl` 可省略 `seconds` 外，按秒模型需要显式传入整数 `seconds`：Seedance 2.0 三款 4–15 秒，`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`muse2.0-gl` 4–30 秒，`happywan-720p-ref-gl` 4–45 秒。输入素材与按秒或按次计费差异以对应模型说明和定价为准，不要假设全部相同。
 
 ## 完整调用流程
 
-下面以 `happywan-720p-ref-gl` 为例；其它 `-gl` 模型同样走 `/v1/videos` 流程，但 `seconds` 与输入素材要求可能不同。只需要使用本站返回的任务 ID（形如 `task_xxx`）；上游内部任务 ID 由本站保存，不需要也不应该由你传入。
+下面以 `happywan-720p-ref-gl` 为例；其它 `-gl` 模型同样走 `/v1/videos` 流程，但 `seconds` 与输入素材要求可能不同。只需要使用本站返回的任务 ID（形如 `task_xxx`）；渠道内部任务 ID 由本站保存，不需要也不应该由你传入。
 
 ### 1. 创建任务
 
@@ -94,8 +94,8 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
   "progress": 100,
   "created_at": 1760000000,
   "completed_at": 1760000227,
-  "url": "https://<上游签名域名>/<路径>?<签名参数>",
-  "video_url": "https://<上游签名域名>/<路径>?<签名参数>"
+  "url": "https://<渠道返回的签名域名>/<路径>?<签名参数>",
+  "video_url": "https://<渠道返回的签名域名>/<路径>?<签名参数>"
 }
 ```
 
@@ -103,16 +103,16 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 
 | 字段 | 说明 |
 | --- | --- |
-| `url` | 上游返回的官方签名直链，可能不存在。 |
-| `video_url` | 上游返回的官方签名直链，可能不存在；与 `url` 通常是同一条链接。 |
+| `url` | 渠道返回的官方签名直链，可能不存在。 |
+| `video_url` | 渠道返回的官方签名直链，可能不存在；与 `url` 通常是同一条链接。 |
 | `completed_at` | 完成时间（Unix 秒）；任务完成后出现。 |
 | `error` | 任务失败时可能出现，包含 `code` 与 `message`；不要在失败任务上寻找官链。 |
 | `seconds` | 部分插件可能返回成片时长（字符串形式）；不是所有模型都返回。 |
 
-`url` 与 `video_url` 都是可选字段。上游可能只返回其中一个，也可能两个都返回且值相同；代码应写成 `official = info.get("url") or info.get("video_url")`，并在两者都为空时走 `/content` 兜底。
+`url` 与 `video_url` 都是可选字段。渠道可能只返回其中一个，也可能两个都返回且值相同；代码应写成 `official = info.get("url") or info.get("video_url")`，并在两者都为空时走 `/content` 兜底。
 
 :::caution[域名与链接仅为示意]
-上游官方直链的域名由上游决定，常见的示例形如 `*.jianying.com` 的签名子域名，但本站不保证固定域名，也不承诺链接长期有效。必须以响应中实际返回的完整 URL 为准；不要把文档或示例中的占位域名硬编码到客户端。任何真实的官链、任务 ID 与签名参数都不应出现在公开文档、仓库或日志中。
+官链的域名由渠道决定，常见的示例形如 `*.example.com` 的签名子域名，但本站不保证固定域名，也不承诺链接长期有效。必须以响应中实际返回的完整 URL 为准；不要把文档或示例中的占位域名硬编码到客户端。任何真实的官链、任务 ID 与签名参数都不应出现在公开文档、仓库或日志中。
 :::
 
 ### 3. 直接下载官链
@@ -122,7 +122,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 ```bash title="curl · 直接下载官方直链（URL 为占位，替换为实际返回值）"
 curl -L --fail --retry 3 --retry-delay 2 \\
   -o official-video.mp4 \\
-  "https://<上游返回的签名域名>/<路径>?<签名参数>"
+  "https://<渠道返回的签名域名>/<路径>?<签名参数>"
 ```
 
 ```python title="Python · 优先官链、失败则 /content 兜底"
@@ -176,10 +176,10 @@ if not saved:
 
 下载时的注意事项：
 
-- **尽快转存**：官链通常带签名与时效参数，也可能因上游清理而失效。请下载后立即写入自己的对象存储、媒体库或 CDN，不要将官链直接长期保存在数据库或前端页面中。
+- **尽快转存**：官链通常带签名与时效参数，也可能因渠道清理而失效。请下载后立即写入自己的对象存储、媒体库或 CDN，不要将官链直接长期保存在数据库或前端页面中。
 - **按敏感信息处理链接**：签名 URL 本身可能携带访问凭证。不要把它粘贴到公开文档、工单、聊天记录、错误日志或埋点中；如果需要异步通知，只保存任务 ID。
 - **下载请求不需要本站 Key**：官链位于第三方域名，带本站 `Authorization` 会把 API Key 泄露给外部。同理，不要使用会向第三方重定向目标转发本站鉴权头的函数或调试工具。
-- **校验拿到的是视频**：检查 HTTP 状态码、`Content-Type`（通常为 `video/mp4`）与文件头（MP4 文件通常在开头包含 `ftyp` 标记），而不只是看扩展名或响应体非空。若上游返回错误 JSON 或 HTML 登录页，应当作下载失败处理，改用 `/content`。
+- **校验拿到的是视频**：检查 HTTP 状态码、`Content-Type`（通常为 `video/mp4`）与文件头（MP4 文件通常在开头包含 `ftyp` 标记），而不只是看扩展名或响应体非空。若渠道返回错误 JSON 或 HTML 登录页，应当作下载失败处理，改用 `/content`。
 - **不要反复重试失效链接**：官链返回 `403`、`404`、`410` 或超时，通常说明签名过期、被清理或网络失败；继续重试同一链接没有意义，直接转用 `/content` 兜底。
 
 完整的可运行脚本（提交、轮询、退避、官链下载与 `/content` 兜底）见[官链视频完整示例](/cookbook/video-official-link/)。
@@ -196,13 +196,13 @@ curl -L --fail -o fallback-video.mp4 \\
 
 | 对比项 | 官方直链 `url`/`video_url` | 本站 `/content` |
 | --- | --- | --- |
-| 是否一定返回 | 仅官链模型/渠道且上游提供时 | 所有已完成且产物未过期的插件视频任务可用 |
-| 域名与鉴权 | 上游官方域名，使用签名，不需要本站 Key | `25y.si`，需要 Bearer API Key，只允许访问自己的任务 |
-| 传输路径 | 直连官方存储 | 本站向上游取流并转发 |
-| 时效 | 带签名，可能很快过期或被清理 | 依赖上游产物与平台保留策略，上游清理后同样不可用 |
+| 是否一定返回 | 仅官链模型/渠道且渠道返回时 | 所有已完成且产物未过期的插件视频任务可用 |
+| 域名与鉴权 | 渠道返回的官方域名，使用签名，不需要本站 Key | `25y.si`，需要 Bearer API Key，只允许访问自己的任务 |
+| 传输路径 | 直连官方存储 | 本站向渠道取流并转发 |
+| 时效 | 带签名，可能很快过期或被清理 | 依赖渠道产物与平台保留策略，渠道清理后同样不可用 |
 | 适用场景 | 尽快下载、转存、播放 | 官链缺失或失效时的兜底；统一由本站鉴权与审计 |
 
-`/content` 支持 `GET` 与 `HEAD`，并转发 `Range` 等请求头；详细行为、响应头与错误见[下载视频](/api/video/content/)。如果 `/content` 返回 `410 artifact_gone` 或 `404`，通常说明上游成片已不可取，需要重新生成任务（重新生成会产生新的费用）。
+`/content` 支持 `GET` 与 `HEAD`，并转发 `Range` 等请求头；详细行为、响应头与错误见[下载视频](/api/video/content/)。如果 `/content` 返回 `410 artifact_gone` 或 `404`，通常说明渠道成片已不可取，需要重新生成任务（重新生成会产生新的费用）。
 
 ## 请求仍走本站鉴权与计费
 
@@ -210,7 +210,7 @@ curl -L --fail -o fallback-video.mp4 \\
 | --- | --- | --- | --- |
 | `POST /v1/videos` 创建任务 | 是 | 本站 Bearer API Key | 是：按模型规则（按秒或按次）扣费与结算 |
 | `GET /v1/videos/{task_id}` 轮询 | 是 | 本站 Bearer API Key | 否（查询本身不另计生成费） |
-| 直连官链下载成片 | 否 | 上游签名 URL，勿带本站 Key | 否：成片已在生成任务中计费 |
+| 直连官链下载成片 | 否 | 渠道签名 URL，勿带本站 Key | 否：成片已在生成任务中计费 |
 | `GET /v1/videos/{task_id}/content` | 是 | 本站 Bearer API Key | 否：属于已生成成片的下载/兜底 |
 
 计费注意：
@@ -224,7 +224,7 @@ curl -L --fail -o fallback-video.mp4 \\
 
 **为什么任务 `completed` 却没有 `url`/`video_url`？**
 
-可能不是 llm2 的 `-gl` 官链模型、渠道未返回官链、或该模型仅支持 `/content` 取片。`url`/`video_url` 是可选扩展字段，缺失属于正常情况，直接使用 `/content`。
+可能不是 `-gl` 官链模型、渠道未返回官链、或该模型仅支持 `/content` 取片。`url`/`video_url` 是可选扩展字段，缺失属于正常情况，直接使用 `/content`。
 
 **`url` 和 `video_url` 应该用哪个？**
 
@@ -232,7 +232,7 @@ curl -L --fail -o fallback-video.mp4 \\
 
 **直链域名是固定的吗？**
 
-不是。文档只说明常见示例形如 `*.jianying.com` 的签名地址，实际域名与路径由上游返回，可能随上游调整；客户端必须以响应中的完整 URL 为准，不要硬编码域名或路径。
+不是。文档只说明常见示例形如 `*.example.com` 的签名地址，实际域名与路径由渠道返回，可能随渠道调整；客户端必须以响应中的完整 URL 为准，不要硬编码域名或路径。
 
 **能用官链直接做网站视频源吗？**
 

@@ -39,10 +39,10 @@ Content-Type: application/json
 - `model` 必填，且必须属于路径中指定的任务插件所支持的模型；
 - 其余字段由插件定义，可能必填也可能可选。例如视频任务通常提供 `prompt`、时长等参数，音乐或图片任务的字段则各不相同。
 
-下面以当前上架的视频模型 `happywan-720p-ref-gl` 为例。它当前位于 `返官链 视频` 分组，在二五云SI 的任务插件 key 为 `llm2-video`；如果站点后续调整插件或模型，请以模型页、模型列表或返回的错误提示为准，替换为实际的插件 key 与模型 ID。
+下面以当前上架的视频模型 `happywan-720p-ref-gl` 为例。它当前位于 `返官链 视频` 分组，提交时把路径中的 `your-video-plugin-key` 替换为模型实际使用的任务插件 key（以模型页、控制台或错误提示为准，本文不写死具体 key）。如果站点后续调整插件或模型，也请以模型页、模型列表或返回的错误提示为准。
 
 ```bash title="提交任务（字段由插件定义）"
-curl -sS -X POST "https://25y.si/v1/tasks/llm2-video" \
+curl -sS -X POST "https://25y.si/v1/tasks/your-video-plugin-key" \
   -H "Authorization: Bearer $SI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -109,7 +109,7 @@ curl -sS "https://25y.si/v1/tasks/task_xxx" \
 
 | `status` | 含义 | 是否终态 |
 | --- | --- | --- |
-| `SUBMITTED` | 已提交到上游，等待确认。 | 否 |
+| `SUBMITTED` | 已提交到渠道，等待确认。 | 否 |
 | `QUEUED` | 排队中。 | 否 |
 | `IN_PROGRESS` | 生成或处理中。 | 否 |
 | `SUCCESS` | 成功，可以查询产物。 | 是 |
@@ -157,9 +157,9 @@ curl -sS "https://25y.si/v1/tasks/task_xxx/artifacts" \
 
 关于 `content_url`：
 
-- 它是稳定的代理地址，不依赖上游临时链接；但其中的 `access` 参数是访问凭证，请按密钥同等对待，不要公开在前端页面、日志或工单中。链接只绑定对应的任务与产物，不要修改或自行拼接参数。
+- 它是稳定的代理地址，不依赖渠道临时链接；但其中的 `access` 参数是访问凭证，请按密钥同等对待，不要公开在前端页面、日志或工单中。链接只绑定对应的任务与产物，不要修改或自行拼接参数。
 - 使用 `content_url` 时**不需要再手动添加** `access` 参数或 `Authorization` 头；用 Bearer 鉴权访问不带凭证的同一路径也可以。
-- 当上游文件过期或任务结果被清理后，链接可能返回 `404`/`410`，此时需要重新生成任务。
+- 当渠道文件过期或任务结果被清理后，链接可能返回 `404`/`410`，此时需要重新生成任务。
 
 少数旧式视频任务（不是通过任务插件产生的历史产物）在响应顶层可能额外带 `legacy_content_url` 兼容字段。新接入请只依赖 `artifacts[].content_url`。
 
@@ -183,7 +183,7 @@ curl -L -o output.mp4 \
 
 ### 断点续传与只取元信息
 
-该内容接口由本方提供内容服务或流式代理上游内容：`GET` 返回媒体内容，`HEAD` 只返回响应头；支持转发客户端的 `Range` 请求，以及 `If-Range`、`If-None-Match`、`If-Modified-Since` 等缓存校验头。上游媒体支持范围请求时，可能返回：
+该内容接口由本方提供内容服务或流式代理渠道内容：`GET` 返回媒体内容，`HEAD` 只返回响应头；支持转发客户端的 `Range` 请求，以及 `If-Range`、`If-None-Match`、`If-Modified-Since` 等缓存校验头。渠道媒体支持范围请求时，可能返回：
 
 - `200 OK`：完整内容；
 - `206 Partial Content`：分段内容，响应带 `Content-Range`、`Content-Length`、`Accept-Ranges` 等头；
@@ -228,7 +228,7 @@ SESSION.headers["Authorization"] = f"Bearer {os.environ['SI_API_KEY']}"
 
 # 1) 提交：路径参数是任务插件的 key，不是模型名
 created = SESSION.post(
-    f"{BASE}/tasks/llm2-video",
+    f"{BASE}/tasks/your-video-plugin-key",  # 替换为模型实际使用的任务插件 key
     json={
         "model": "happywan-720p-ref-gl",
         "prompt": "清晨的湖面薄雾，第一缕阳光洒在木船上",
@@ -296,10 +296,10 @@ print("已下载:", artifact["key"], artifact.get("mime_type") or "")
 
 ### 提交阶段
 
-- **HTTP 400，`{"code":"plugin_request_invalid","message":"...","data":null}`**：插件校验失败，例如缺少必填字段、参数越界，或插件在构建上游请求时校验失败。`message` 会指出原因，按提示修正请求。
+- **HTTP 400，`{"code":"plugin_request_invalid","message":"...","data":null}`**：插件校验失败，例如缺少必填字段、参数越界，或插件在构建渠道请求时校验失败。`message` 会指出原因，按提示修正请求。
 - **HTTP 400，`task plugin not found` 或 `model is required`**：插件 key 不存在，或请求体缺少 `model`。核对插件 key 与模型 ID。
 - **HTTP 401 / 403**：与其它接口一致，分别表示 Key 无效/未提供，或 Key 的分组、账号状态、IP 限制不通过。
-- **HTTP 429 / 5xx**：被限流或上游临时异常。提交请求重试前请先确认是否已生成任务：提交超时或遇到 5xx 时，任务可能已被受理，盲目重发可能创建重复任务并重复计费。
+- **HTTP 429 / 5xx**：被限流或渠道临时异常。提交请求重试前请先确认是否已生成任务：提交超时或遇到 5xx 时，任务可能已被受理，盲目重发可能创建重复任务并重复计费。
 
 ### 查询、产物与下载
 
@@ -307,10 +307,10 @@ print("已下载:", artifact["key"], artifact.get("mime_type") or "")
 | --- | --- | --- |
 | `404` / `artifact_not_found` | 任务不存在或不属于当前 Key，或产物 key 不存在。 | 确认任务 ID 与 Key 属于同一账号，且使用的是产物列表返回的 key。 |
 | `409` / `artifact_not_ready` | 任务尚未成功，产物还未就绪（下载内容时）。 | 继续轮询任务状态，达到 `SUCCESS` 后再下载产物。 |
-| `410` / `artifact_gone` | 上游文件已过期或任务结果已被清理。 | 无法恢复，需要重新生成；下次请在完成后尽快转存。 |
-| `502` / `artifact_upstream_error`、`artifact_request_rejected` | 拉取上游内容失败，或请求被拒绝。 | 稍后重试；持续失败时保留任务 ID 与时间用于排查。 |
-| `503` / `artifact_plugin_unavailable`、`artifact_upstream_busy` | 任务插件不可用，或上游繁忙。 | 按 `Retry-After`（如有）退避后重试。 |
-| `504` / `artifact_upstream_timeout` | 拉取上游内容超时。 | 稍后重试；大文件可尝试分段下载。 |
+| `410` / `artifact_gone` | 渠道文件已过期或任务结果已被清理。 | 无法恢复，需要重新生成；下次请在完成后尽快转存。 |
+| `502` / `artifact_upstream_error`、`artifact_request_rejected` | 拉取渠道内容失败，或请求被拒绝。 | 稍后重试；持续失败时保留任务 ID 与时间用于排查。 |
+| `503` / `artifact_plugin_unavailable`、`artifact_upstream_busy` | 任务插件不可用，或渠道繁忙。 | 按 `Retry-After`（如有）退避后重试。 |
+| `504` / `artifact_upstream_timeout` | 拉取渠道内容超时。 | 稍后重试；大文件可尝试分段下载。 |
 | `429` / `artifact_access_limited` | 匿名凭证访问触发限流。 | 按 `Retry-After` 退避，降低并发。 |
 
 产物相关错误通常采用如下结构：

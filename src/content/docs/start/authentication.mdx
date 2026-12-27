@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-二五云SI 的公开推理 API 使用控制台签发的 **API Key** 鉴权，Key 统一以 `sk-` 开头。推理请求只认这把 Key；站点上游供应商的密钥、控制台登录会话和个人访问令牌（PAT）都不能当作推理 API Key 使用。
+二五云SI 的公开推理 API 使用控制台签发的 **API Key** 鉴权，Key 统一以 `sk-` 开头。推理请求只认这把 Key；站点外部供应商的密钥、控制台登录会话和个人访问令牌（PAT）都不能当作推理 API Key 使用。
 
 ## 在请求里携带 API Key
 
@@ -33,8 +33,8 @@ export SI_API_KEY="sk-..."
 | 模型列表：`GET /v1/models` | `Authorization: Bearer sk-...`；兼容 Anthropic 时可用 `x-api-key` + `anthropic-version` | 普通列表用 Bearer 即可；带 `x-api-key` 和 `anthropic-version` 时会返回 Anthropic 风格的模型对象。 |
 | Gemini 原生：`/v1beta/models/...` | `x-goog-api-key: sk-...`、查询参数 `?key=sk-...` 或 `Authorization: Bearer sk-...` | 兼容 Gemini 原生客户端；三种方式任选其一，网关也接受通用的 Bearer。URL 里的 `key` 可能被访问日志或代理记录，能用请求头时优先用 `x-goog-api-key`。 |
 
-:::caution[不要使用上游供应商的 Key]
-调用二五云SI 时，Key 必须是二五云SI 控制台签发的 `sk-...`。不要把 OpenAI、Anthropic、Google 等上游供应商的 API Key 填进本服务的客户端配置。
+:::caution[不要使用外部供应商的 Key]
+调用二五云SI 时，Key 必须是二五云SI 控制台签发的 `sk-...`。不要把 OpenAI、Anthropic、Google 等外部供应商的 API Key 填进本服务的客户端配置。
 :::
 
 ## API Key 与面板登录、PAT 的区别

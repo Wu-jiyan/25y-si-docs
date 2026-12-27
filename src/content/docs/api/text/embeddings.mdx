@@ -33,7 +33,7 @@ Authorization: Bearer sk-...
 Content-Type: application/json
 ```
 
-- 请使用二五云SI 控制台签发的 `sk-...` 密钥，**不要**把上游厂商的 API Key 直接传给本站。
+- 请使用二五云SI 控制台签发的 `sk-...` 密钥，**不要**把渠道厂商的 API Key 直接传给本站。
 - 与 `/v1/messages` 不同，本端点不读取 `x-api-key` 或 `x-goog-api-key`，也不读取查询参数 `key`；请使用 `Authorization: Bearer`。
 - Key 所属令牌分组、IP 白名单、模型限制与额度限制同样适用于本接口，详见 [鉴权与密钥](/start/authentication/)。
 
@@ -45,10 +45,10 @@ Content-Type: application/json
 | --- | --- | --- | --- |
 | `model` | string | 是 | 向量模型 ID，必须与模型列表一致。 |
 | `input` | string 或 array | 是 | 待向量化的输入。支持单个字符串或字符串数组；部分多模态向量模型还接受内容块数组，见下文。不能为空。 |
-| `encoding_format` | string | 否 | 向量编码格式，常见值为 `float`（默认，返回浮点数数组）。部分 OpenAI 兼容渠道会将 `base64` 透传给上游；Jina 渠道会忽略该字段；经网关转换的渠道只返回浮点数数组。跨渠道使用时建议省略或显式传 `float`。 |
+| `encoding_format` | string | 否 | 向量编码格式，常见值为 `float`（默认，返回浮点数数组）。部分 OpenAI 兼容渠道会透传 `base64`；Jina 渠道会忽略该字段；经网关转换的渠道只返回浮点数数组。跨渠道使用时建议省略或显式传 `float`。 |
 | `dimensions` | integer | 否 | 期望输出向量维度。仅部分模型支持；OpenAI 兼容渠道会透传该字段，阿里百炼多模态向量模型会映射为 `parameters.dimension`，Gemini 渠道仅对支持 `outputDimensionality` 的模型生效。模型不支持时可能忽略或报错。 |
-| `user` | string | 否 | 终端用户标识，透传给上游用于滥用监控等用途。 |
-| `seed`、`temperature`、`top_p`、`frequency_penalty`、`presence_penalty` | number | 否 | 扩展参数，透传给部分上游模型；绝大多数向量模型不支持或不建议设置，按需使用。 |
+| `user` | string | 否 | 终端用户标识，透传给渠道用于滥用监控等用途。 |
+| `seed`、`temperature`、`top_p`、`frequency_penalty`、`presence_penalty` | number | 否 | 扩展参数，透传给部分渠道模型；绝大多数向量模型不支持或不建议设置，按需使用。 |
 
 ### `input` 的输入形式
 
@@ -130,18 +130,18 @@ Content-Type: application/json
 ```
 
 - 不同模型输出的向量维度不同（常见为 768、1024、1536、3072 等）；除非模型支持 `dimensions`，否则不要假设固定维度。
-- 部分渠道在上游未返回 usage 时，网关会依据输入文本估算 token 用量；实际计费以网关结算记录为准。
-- 如果渠道返回了上游原始的错误对象，网关可能将其包装为标准的 `error` 结构并保留 HTTP 状态码。
+- 部分渠道未返回 usage 时，网关会依据输入文本估算 token 用量；实际计费以网关结算记录为准。
+- 如果渠道返回了原始的错误对象，网关可能将其包装为标准的 `error` 结构并保留 HTTP 状态码。
 
 ## 各渠道差异与限制
 
 | 渠道类型 | 请求与响应差异 |
 | --- | --- |
-| OpenAI 兼容渠道（OpenAI、Azure OpenAI 及兼容聚合服务） | 请求字段基本原样透传（`model`、`input`、`encoding_format`、`dimensions`、`user` 等），响应通常直接透传上游 JSON；`encoding_format` 的实际支持取决于上游。 |
-| Gemini 向量模型渠道 | 通过 `/v1/embeddings` 调用时，网关会把输入文本拆成批量请求发往 Gemini 的批量向量接口，并把上游结果转换为 OpenAI 的 `object/data/model/usage` 结构；只接受纯文本，`encoding_format` 不生效，`dimensions` 仅对部分模型生效。 |
-| Jina 渠道 | 请求会转发到上游 `/v1/embeddings`，网关会清空 `encoding_format` 字段；响应按 OpenAI 兼容结构解析与透传。 |
+| OpenAI 兼容渠道（OpenAI、Azure OpenAI 及兼容聚合服务） | 请求字段基本原样透传（`model`、`input`、`encoding_format`、`dimensions`、`user` 等），响应通常直接透传渠道 JSON；`encoding_format` 的实际支持取决于渠道。 |
+| Gemini 向量模型渠道 | 通过 `/v1/embeddings` 调用时，网关会把输入文本拆成批量请求发往 Gemini 的批量向量接口，并把返回结果转换为 OpenAI 的 `object/data/model/usage` 结构；只接受纯文本，`encoding_format` 不生效，`dimensions` 仅对部分模型生效。 |
+| Jina 渠道 | 请求会转发到渠道 `/v1/embeddings`，网关会清空 `encoding_format` 字段；响应按 OpenAI 兼容结构解析与透传。 |
 | 阿里百炼渠道 | 普通文本向量模型按 OpenAI 兼容方式转发；多模态向量模型会把字符串/内容块数组转换为原生多模态向量请求，并把结果转换回 OpenAI 结构。 |
-| SiliconFlow 及其他兼容渠道 | 按 OpenAI 兼容接口透传请求，响应由上游决定；可用模型与字段支持请以对应模型说明为准。 |
+| SiliconFlow 及其他兼容渠道 | 按 OpenAI 兼容接口透传请求，响应由渠道决定；可用模型与字段支持请以对应模型说明为准。 |
 | Claude 渠道、纯对话渠道 | **不支持**该端点；对应渠道适配器会返回「not implemented」或转换失败错误。 |
 
 :::note[模型适配由渠道决定]
@@ -159,12 +159,12 @@ Content-Type: application/json
 
 | 状态码 | 常见原因与处理 |
 | --- | --- |
-| `400` | 请求体不是合法 JSON、缺少 `model`、缺少 `input` 或输入为空、`input` 类型不支持（如 token ID 数组）、传给 Gemini 渠道非文本内容块，或上游拒绝了 `dimensions`、批量大小等参数。 |
+| `400` | 请求体不是合法 JSON、缺少 `model`、缺少 `input` 或输入为空、`input` 类型不支持（如 token ID 数组）、传给 Gemini 渠道非文本内容块，或渠道拒绝了 `dimensions`、批量大小等参数。 |
 | `401` | 未携带 `Authorization: Bearer`，或 Key 无效、过期、被禁用、固定额度耗尽。 |
 | `403` | Key 的 IP 白名单不匹配、无权访问令牌所选分组、用户被封禁、账户余额或订阅额度不足，或 Key 的模型限制不允许该模型。 |
 | `404` | 路径拼写错误、误用了不存在的 OpenAI 兼容 Gemini 路径（如 `/v1beta/openai/embeddings`），或模型不在当前 Key 可用分组 / 当前没有可用渠道（常见 `model_not_found`，状态也可能为 `503`）。 |
-| `429` | 触发请求频率、并发限制，或上游限流。 |
-| `500` / `502` | 模型没有可用渠道、渠道不支持 embeddings、上游服务异常，或输入过长导致上游报错。 |
+| `429` | 触发请求频率、并发限制，或渠道限流。 |
+| `500` / `502` | 模型没有可用渠道、渠道不支持 embeddings、渠道服务异常，或输入过长导致渠道报错。 |
 
 排查顺序建议：
 

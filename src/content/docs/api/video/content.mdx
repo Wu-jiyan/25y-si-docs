@@ -7,7 +7,7 @@ sidebar:
 
 `GET|HEAD https://25y.si/v1/videos/{task_id}/content`
 
-下载视频任务的成片。本接口是二五云SI 的**流式内容代理**：网关根据任务记录找到上游成片地址，向上游取流并原样转发给客户端，不会把视频完整读入内存或重新落盘保存。适用于所有支持 `openai-video` 协议的插件视频模型，也是官链缺失或失效时的通用兜底。
+下载视频任务的成片。本接口是二五云SI 的**流式内容代理**：网关根据任务记录找到渠道成片地址，向渠道取流并原样转发给客户端，不会把视频完整读入内存或重新落盘保存。适用于所有支持 `openai-video` 协议的插件视频模型，也是官链缺失或失效时的通用兜底。
 
 | 项目 | 值 |
 | --- | --- |
@@ -22,7 +22,7 @@ sidebar:
 
 | 参数 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `task_id` | string | 是 | `POST /v1/videos` 返回的本站任务 ID（`task_xxx`），不是上游任务 ID。 |
+| `task_id` | string | 是 | `POST /v1/videos` 返回的本站任务 ID（`task_xxx`），不是渠道任务 ID。 |
 
 请求必须携带本站 API Key：
 
@@ -36,25 +36,25 @@ Authorization: Bearer $SI_API_KEY
 
 ## 请求头与行为
 
-本接口支持 `GET` 与 `HEAD`，并会把以下客户端请求头转发给上游（是否生效取决于上游存储）：
+本接口支持 `GET` 与 `HEAD`，并会把以下客户端请求头转发给渠道（是否生效取决于渠道存储）：
 
 | 请求头 | 用途 |
 | --- | --- |
-| `Range` | 请求指定字节范围，例如 `bytes=0-1048575`，用于断点续传或只读取文件头进行校验。上游支持时返回 `206 Partial Content` 与 `Content-Range`；不支持时上游可能忽略并返回完整 `200`。 |
+| `Range` | 请求指定字节范围，例如 `bytes=0-1048575`，用于断点续传或只读取文件头进行校验。渠道支持时返回 `206 Partial Content` 与 `Content-Range`；不支持时渠道可能忽略并返回完整 `200`。 |
 | `If-Range` | 配合 Range 的条件请求。 |
-| `If-None-Match`、`If-Modified-Since` | 条件请求。上游可能返回 `304 Not Modified`。 |
+| `If-None-Match`、`If-Modified-Since` | 条件请求。渠道可能返回 `304 Not Modified`。 |
 
 `HEAD` 请求只返回与 `GET` 相同的状态行与响应头，不返回响应体，可用于下载前探测文件是否存在、大小、类型以及是否支持 Range。
 
 ### 响应头
 
-成功时，网关会转发上游的以下响应头：
+成功时，网关会转发渠道的以下响应头：
 
-- `Content-Type`：视频 MIME 类型，通常为 `video/mp4`，但具体格式由上游成片决定（也可能是其他视频格式）；不要假设一定是 MP4。
-- `Content-Length`：完整文件或当前分段的长度（上游提供时）。
+- `Content-Type`：视频 MIME 类型，通常为 `video/mp4`，但具体格式由渠道成片决定（也可能是其他视频格式）；不要假设一定是 MP4。
+- `Content-Length`：完整文件或当前分段的长度（渠道提供时）。
 - `Content-Range`、`Accept-Ranges`：分段响应与范围支持信息。
 - `ETag`、`Last-Modified`：缓存校验器。
-- `Content-Disposition`：上游提供时透传。
+- `Content-Disposition`：渠道提供时透传。
 
 网关还会附加安全与缓存相关响应头：
 
@@ -69,23 +69,23 @@ X-Content-Type-Options: nosniff
 
 ### 流式与“不落盘”
 
-- 网关以流的方式把上游字节转发给客户端，不在本站重新保存一份完整视频文件；上游成片的具体缓存与保留策略由上游/平台决定。
-- 响应体的完整性依赖网络连接；下载过程中断时请使用 `Range` 续传（若上游支持），而不是把已下载的部分当作完整文件。
-- 对上游响应的首个字节等待时间设置了限制（约 60 秒），超时会返回网关超时错误；大文件下载本身的持续时间不受该短超时限制，但网关会受客户端连接断开、服务端超时与上游连接中断影响。
-- 若上游以 Base64 或 data URL 返回成片，网关会解码后以二进制流输出；`HEAD` 只返回对应响应头。
+- 网关以流的方式把渠道字节转发给客户端，不在本站重新保存一份完整视频文件；渠道成片的具体缓存与保留策略由渠道/平台决定。
+- 响应体的完整性依赖网络连接；下载过程中断时请使用 `Range` 续传（若渠道支持），而不是把已下载的部分当作完整文件。
+- 对渠道响应的首个字节等待时间设置了限制（约 60 秒），超时会返回网关超时错误；大文件下载本身的持续时间不受该短超时限制，但网关会受客户端连接断开、服务端超时与渠道连接中断影响。
+- 若渠道以 Base64 或 data URL 返回成片，网关会解码后以二进制流输出；`HEAD` 只返回对应响应头。
 
 ### 与官方直链的区别
 
 | 对比项 | `GET /v1/videos/{task_id}/content`（本接口） | 官方直链 `url`/`video_url` |
 | --- | --- | --- |
-| 谁提供与托管 | 二五云SI 网关向上游取流后转发 | 上游官方签名地址，由上游存储直接提供 |
-| 适用模型 | 所有支持 `/v1/videos` 的插件视频模型（任务完成且产物未过期） | 仅 llm2 `-gl` 官链模型且上游返回时 |
-| 鉴权 | 本站 Bearer API Key | 上游签名，不需要本站 Key |
-| 是否经过本站 | 是，消耗本站带宽与代理资源 | 否，客户端直连上游域名 |
+| 谁提供与托管 | 二五云SI 网关向渠道取流后转发 | 渠道返回的官方签名地址，由渠道存储直接提供 |
+| 适用模型 | 所有支持 `/v1/videos` 的插件视频模型（任务完成且产物未过期） | 仅 `-gl` 官链模型且渠道返回时 |
+| 鉴权 | 本站 Bearer API Key | 渠道签名，不需要本站 Key |
+| 是否经过本站 | 是，消耗本站带宽与代理资源 | 否，客户端直连渠道域名 |
 | 字段是否必然存在 | 接口固定存在（任务完成后） | 可选扩展字段，不保证返回 |
-| 失效后的处理 | 上游产物过期/清理后返回 `410`/`404`，需重新生成 | 过期后改用本接口兜底；两者都失效则需重新生成 |
+| 失效后的处理 | 渠道产物过期/清理后返回 `410`/`404`，需重新生成 | 过期后改用本接口兜底；两者都失效则需重新生成 |
 
-官链模型（当前 `返官链 视频` 分组已上架的 8 个 llm2 `-gl` 模型，完整名单与 `seconds` 范围见[官链视频说明](/guide/official-video-link/)）优先使用 llm2 `-gl` 渠道在完成响应顶层返回的 `url`/`video_url` 直链下载，失败或缺失时用本接口兜底；非官链模型或上游未返回官链时可直接使用本接口。具体名单、`seconds` 与计费差异以实时定价、模型说明和[官链视频说明](/guide/official-video-link/)为准。
+官链模型（当前 `返官链 视频` 分组已上架的 8 个 `-gl` 模型，完整名单与 `seconds` 范围见[官链视频说明](/guide/official-video-link/)）优先使用 `-gl` 渠道在完成响应顶层返回的 `url`/`video_url` 直链下载，失败或缺失时用本接口兜底；非官链模型或渠道未返回官链时可直接使用本接口。具体名单、`seconds` 与计费差异以实时定价、模型说明和[官链视频说明](/guide/official-video-link/)为准。
 
 ## 示例
 
@@ -100,7 +100,7 @@ curl -L --fail --retry 2 -o output.mp4 \\
   -H "Authorization: Bearer $SI_API_KEY"
 ```
 
-- `-L` 跟随重定向（若上游或网关返回 3xx）；`--fail` 让 curl 在 HTTP 4xx/5xx 时以非零状态退出，避免把 JSON 错误体写入 `output.mp4`。
+- `-L` 跟随重定向（若渠道或网关返回 3xx）；`--fail` 让 curl 在 HTTP 4xx/5xx 时以非零状态退出，避免把 JSON 错误体写入 `output.mp4`。
 - `-o` 将二进制响应写入文件，不要直接输出到终端。
 - curl 默认不会把 `Authorization` 头转发给跨域重定向目标；不要使用会把本站 Key 转发给第三方的自定义下载逻辑。
 - 如需只请求前 1MB 验证文件头：`curl -sS -r 0-1048575 -H "Authorization: Bearer $SI_API_KEY" -o head.bin "https://25y.si/v1/videos/${TASK_ID}/content"`。
@@ -167,11 +167,11 @@ with requests.get(
     print(f"已保存 {OUTPUT}: {total} bytes, Content-Type={content_type or 'unknown'}")
 ```
 
-> 校验文件头是为了防止把错误 JSON、HTML 页面或上游错误信息当成视频保存。实际视频格式可能因模型/上游而异（例如 MP4、WebM 等）；如模型输出其他容器格式，请按对应格式的魔数校验，不要只检查扩展名或 `Content-Type`。
+> 校验文件头是为了防止把错误 JSON、HTML 页面或渠道错误信息当成视频保存。实际视频格式可能因模型/渠道而异（例如 MP4、WebM 等）；如模型输出其他容器格式，请按对应格式的魔数校验，不要只检查扩展名或 `Content-Type`。
 
 ### Range 断点续传示例
 
-```python title="Python · 从已有文件末尾续传（上游支持 Range 时）"
+```python title="Python · 从已有文件末尾续传（渠道支持 Range 时）"
 import os
 import requests
 
@@ -187,7 +187,7 @@ with requests.get(url, headers=headers, stream=True, timeout=(10, 120)) as resp:
     if resp.status_code == 206:
         mode = "ab"
     elif resp.status_code == 200:
-        # 上游忽略了 Range，返回完整文件；需要从头写
+        # 渠道忽略了 Range，返回完整文件；需要从头写
         mode = "wb"
         offset = 0
     else:
@@ -200,7 +200,7 @@ with requests.get(url, headers=headers, stream=True, timeout=(10, 120)) as resp:
 print("续传完成；请在后续步骤中校验文件头与大小后再重命名")
 ```
 
-`Range` 是否生效取决于上游存储是否支持；判断依据是返回的 `206`/`Content-Range`，不要假设一定支持。
+`Range` 是否生效取决于渠道存储是否支持；判断依据是返回的 `206`/`Content-Range`，不要假设一定支持。
 
 ## 错误码与排查
 
@@ -220,20 +220,20 @@ print("续传完成；请在后续步骤中校验文件头与大小后再重命�
 | HTTP 状态 / 错误码 | 常见原因 | 处理建议 |
 | --- | --- | --- |
 | `400`，`message` 含 `Task is not completed yet` | 任务仍在 `queued` / `in_progress`，或已失败。 | 继续轮询到 `completed`；若为 `failed` 则停止。 |
-| `404`（`Task not found`）或 `410`（`artifact_gone`） | 任务不存在、不属于当前账号，或上游成片已被清理/过期。 | 核对任务 ID 与账号；若任务已成功但 `artifact_gone`，需要重新生成。 |
+| `404`（`Task not found`）或 `410`（`artifact_gone`） | 任务不存在、不属于当前账号，或渠道成片已被清理/过期。 | 核对任务 ID 与账号；若任务已成功但 `artifact_gone`，需要重新生成。 |
 | `401` / `403` | 未带或带错 API Key；无权访问该任务。 | 检查 `Authorization` 与 Key 所属账号/分组。 |
-| `502`，`artifact_upstream_error` / `artifact_upstream_auth_failed` | 上游取流失败，或上游拒绝网关访问其存储。 | 稍后重试；若持续失败，记录任务 ID 与时间后联系支持。 |
-| `502`，`artifact_request_rejected` | 上游成片地址不合法、被安全策略拒绝或重定向超出允许范围。 | 不要尝试绕过；联系支持排查。 |
-| `504`，`artifact_upstream_timeout` | 网关等待上游响应头超过约 60 秒。 | 稍后重试，或先检查任务状态；若持续超时请联系支持。 |
-| `503`，`artifact_upstream_busy` | 上游取流被限流。 | 读取 `Retry-After`，降低并发后退避重试。 |
+| `502`，`artifact_upstream_error` / `artifact_upstream_auth_failed` | 渠道取流失败，或渠道拒绝网关访问其存储。 | 稍后重试；若持续失败，记录任务 ID 与时间后联系支持。 |
+| `502`，`artifact_request_rejected` | 渠道成片地址不合法、被安全策略拒绝或重定向超出允许范围。 | 不要尝试绕过；联系支持排查。 |
+| `504`，`artifact_upstream_timeout` | 网关等待渠道响应头超过约 60 秒。 | 稍后重试，或先检查任务状态；若持续超时请联系支持。 |
+| `503`，`artifact_upstream_busy` | 渠道取流被限流。 | 读取 `Retry-After`，降低并发后退避重试。 |
 | `503`，`artifact_plugin_unavailable` / `500`，`artifact_internal_error` | 任务对应的插件或渠道暂不可用、网关内部错误。 | 稍后重试；持续失败时携带任务 ID 与时间联系支持。 |
 | 返回 `application/json` 却被保存为 `.mp4` | 下载前未检查 HTTP 状态/`Content-Type`。 | 使用 `--fail` 或在 Python 中先检查状态与 `Content-Type`，并校验文件头。 |
-| 下载中断或文件过小 | 网络中断、客户端超时或上游断开。 | 使用 Range 续传（若支持）；校验文件大小与文件头后再转存。 |
+| 下载中断或文件过小 | 网络中断、客户端超时或渠道断开。 | 使用 Range 续传（若支持）；校验文件大小与文件头后再转存。 |
 
 排错建议：
 
 - 下载前先用 `HEAD` 或 `GET /v1/videos/{task_id}` 确认任务为 `completed`。
-- 不记录、不公开完整官链或签名参数，也不要记录上游内部地址；错误响应已隐藏内部路径。需要支持时请提供**本站任务 ID**、Request ID（若响应头提供）、发生时间与 HTTP 状态，而不是上游内部 URL。
+- 不记录、不公开完整官链或签名参数，也不要记录渠道内部地址；错误响应已隐藏内部路径。需要支持时请提供**本站任务 ID**、Request ID（若响应头提供）、发生时间与 HTTP 状态，而不是渠道内部 URL。
 - 大文件下载请使用流式写入（如 Python 的 `stream=True` + `iter_content`），不要把整个视频读入内存。
 
 ## 相关链接

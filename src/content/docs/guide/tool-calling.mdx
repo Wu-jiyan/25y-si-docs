@@ -23,10 +23,10 @@ sidebar:
 工具分两类：
 
 - **客户端函数工具（Function tools）**：由你的代码执行，跨模型可移植性最好，是本文的重点。
-- **托管/内置工具**：由上游服务商执行，例如网页搜索、文件检索、代码解释器、图像生成、MCP 等。它们是否可用完全取决于模型、上游渠道与平台配置，并非所有模型都支持；输出形态与计费方式也不同。详见下文“内置搜索与托管工具”。
+- **托管/内置工具**：由外部服务商执行，例如网页搜索、文件检索、代码解释器、图像生成、MCP 等。它们是否可用完全取决于模型、渠道与平台配置，并非所有模型都支持；输出形态与计费方式也不同。详见下文“内置搜索与托管工具”。
 
 :::note[先确认模型支持工具调用]
-平台请求结构支持 `tools`、`tool_choice`、`parallel_tool_calls` 等字段，但某个模型是否真的会调用工具、是否支持并行调用或强制调用，取决于模型与上游。不支持工具调用的模型通常忽略工具定义，或由上游返回 `400`。请以模型能力与实测结果为准。
+平台请求结构支持 `tools`、`tool_choice`、`parallel_tool_calls` 等字段，但某个模型是否真的会调用工具、是否支持并行调用或强制调用，取决于模型与渠道。不支持工具调用的模型通常忽略工具定义，或由渠道返回 `400`。请以模型能力与实测结果为准。
 :::
 
 ## Chat Completions 中的函数工具
@@ -67,7 +67,7 @@ Chat Completions 的函数工具使用嵌套 `function` 结构：
 | `function.name` | string | 函数名，建议只使用字母、数字、下划线和短横线，保持简短且唯一，例如 `get_weather`。 |
 | `function.description` | string | 告诉模型“何时该调用、做什么、不该做什么”，描述越清晰，参数质量越高。 |
 | `function.parameters` | object | 参数的 JSON Schema，通常为 `type: "object"`，并在 `properties` 与 `required` 中描述字段。 |
-| `function.strict` | boolean | 可选，是否启用严格 Schema 约束。仅在模型/上游支持时生效；启用严格模式时，通常需要把对象的所有属性列在 `required` 中并设置 `additionalProperties: false`。 |
+| `function.strict` | boolean | 可选，是否启用严格 Schema 约束。仅在模型/渠道支持时生效；启用严格模式时，通常需要把对象的所有属性列在 `required` 中并设置 `additionalProperties: false`。 |
 
 实践建议：
 
@@ -83,11 +83,11 @@ Chat Completions 的函数工具使用嵌套 `function` 结构：
 | --- | --- | --- |
 | `tool_choice` | `"auto"`（通常为默认） | 模型自行决定是否调用工具以及调用哪个。 |
 | `tool_choice` | `"none"` | 禁止调用工具，适合要求模型直接用文本作答的轮次。 |
-| `tool_choice` | `"required"` | 要求模型本轮至少调用一个工具。部分上游不支持该取值。 |
+| `tool_choice` | `"required"` | 要求模型本轮至少调用一个工具。部分渠道不支持该取值。 |
 | `tool_choice` | 指定函数对象 | 强制模型调用某个函数，形如 `{"type":"function","function":{"name":"get_weather"}}`。 |
 | `parallel_tool_calls` | boolean | 是否允许一轮回复返回多个 `tool_calls`。不支持的模型可能忽略；关闭后更易处理副作用。 |
 
-若模型或上游因这些控制字段报错（例如不支持 `required`），可先移除 `tool_choice` 与 `parallel_tool_calls`，只保留 `tools` 使用默认策略，或更换支持该能力的模型。
+若模型或渠道因这些控制字段报错（例如不支持 `required`），可先移除 `tool_choice` 与 `parallel_tool_calls`，只保留 `tools` 使用默认策略，或更换支持该能力的模型。
 
 ### 3. 模型返回工具调用
 
@@ -119,7 +119,7 @@ Chat Completions 的函数工具使用嵌套 `function` 结构：
 ```
 
 - `id` 是本次调用的唯一标识，回传结果时必须使用同一个 `tool_call_id`。
-- `function.arguments` 是 **JSON 字符串**，需要再 `json.loads` 一次。它可能因为输出截断、模型失误或上游异常而不是合法 JSON，必须捕获解析错误。
+- `function.arguments` 是 **JSON 字符串**，需要再 `json.loads` 一次。它可能因为输出截断、模型失误或渠道异常而不是合法 JSON，必须捕获解析错误。
 - 允许并行调用时，`tool_calls` 数组可能有多项，每项有自己的 `id` 与 `function.name`，需要分别执行并分别回传结果。
 - 若响应同时包含部分文本 `content`（模型边说明边调用），可在回放助手消息时一并保留。
 
@@ -416,7 +416,7 @@ Responses API 不再使用 `role: "tool"` 消息，而是在下一轮请求的 `
 
 - `function_call_output` 的 `call_id` 必须与对应的 `function_call` 一致；`output` 通常是字符串（可以是 JSON 文本）。
 - 若每个 `function_call` 都执行成功，需为每个 `call_id` 各回传一条 `function_call_output`。
-- 若上游保存了上一轮响应且所选渠道支持状态续接，可在后续请求中使用 `previous_response_id`，此时 `input` 只需要包含新的 `function_call_output` 项（以及后续新的用户输入）。该能力取决于上游与渠道；不确定时请像上例一样携带完整输入项历史。
+- 若渠道保存了上一轮响应且所选渠道支持状态续接，可在后续请求中使用 `previous_response_id`，此时 `input` 只需要包含新的 `function_call_output` 项（以及后续新的用户输入）。该能力取决于渠道；不确定时请像上例一样携带完整输入项历史。
 - 一个典型的 Responses 循环：读取 `output` 中所有 `function_call` → 本地执行 → 构造 `function_call_output` 列表 → 作为新的 `input` 再次调用 → 重复直到本轮没有 `function_call`，再从 `output` 中提取 `message` 的 `output_text` 作为最终回答。
 
 ```python title="Responses · 工具调用循环骨架（requests）"
@@ -497,7 +497,7 @@ if __name__ == "__main__":
 
 ## 内置搜索与托管工具
 
-除客户端函数工具外，部分模型/渠道还支持由上游执行的内置工具。**它们不是通用能力**：是否可用、参数格式、输出结构与是否额外计费，均取决于所调用模型、上游渠道与平台配置。使用前请确认模型确实支持，不要假设所有模型都有联网或代码执行能力。
+除客户端函数工具外，部分模型/渠道还支持由渠道执行的内置工具。**它们不是通用能力**：是否可用、参数格式、输出结构与是否额外计费，均取决于所调用模型、渠道与平台配置。使用前请确认模型确实支持，不要假设所有模型都有联网或代码执行能力。
 
 ### Chat Completions 的联网搜索
 
@@ -512,23 +512,23 @@ if __name__ == "__main__":
 ```
 
 - 示例中的 `your-search-capable-model` 是占位符，请替换为你所在分组中确认支持该能力的模型名。
-- `search_context_size` 可取 `low`、`medium`、`high`；不传时平台默认按 `medium` 处理，其他取值会在进入上游前被拒绝。
-- 仅对支持该能力的模型与渠道生效；模型是否真的检索、引用如何呈现（如 `annotations` 中的链接引用）以及额外费用，以上游返回与账单为准。
+- `search_context_size` 可取 `low`、`medium`、`high`；不传时平台默认按 `medium` 处理，其他取值会在进入渠道前被拒绝。
+- 仅对支持该能力的模型与渠道生效；模型是否真的检索、引用如何呈现（如 `annotations` 中的链接引用）以及额外费用，以渠道返回与账单为准。
 - 其他厂商也可能提供各自的搜索/思考扩展字段（例如 `enable_search`、`search_options` 等），它们属于厂商专用参数，只在对应模型文档明确支持时使用。
 
 ### Responses 的托管工具
 
-Responses 的 `tools` 数组除 `type: "function"` 外，还可能出现由上游执行的内置工具类型，例如：
+Responses 的 `tools` 数组除 `type: "function"` 外，还可能出现由渠道执行的内置工具类型，例如：
 
 | 工具类型 | 可能用途 | 说明 |
 | --- | --- | --- |
-| `web_search`、`web_search_preview` | 网页搜索 | 仅部分 OpenAI 兼容上游与模型支持；输出中可能出现 `web_search_call` 项。 |
-| `file_search` | 文件/知识库检索 | 需要上游具备文件检索能力，平台未开放通用文件上传接口。 |
-| `code_interpreter` | 代码解释器 | 仅支持该工具的上游可用。 |
+| `web_search`、`web_search_preview` | 网页搜索 | 仅部分 OpenAI 兼容渠道与模型支持；输出中可能出现 `web_search_call` 项。 |
+| `file_search` | 文件/知识库检索 | 需要渠道具备文件检索能力，平台未开放通用文件上传接口。 |
+| `code_interpreter` | 代码解释器 | 仅支持该工具的渠道可用。 |
 | `image_generation` | 图像生成工具 | 仅支持的模型/渠道可用，输出中可能出现 `image_generation_call` 项。 |
-| `mcp` | 调用远程 MCP 工具 | 需要上游显式支持 MCP，普通渠道不保证可用。 |
+| `mcp` | 调用远程 MCP 工具 | 需要渠道显式支持 MCP，普通渠道不保证可用。 |
 
-托管工具的执行发生在模型服务商一侧，客户端只在输出中看到相应的调用项，例如 `web_search_call`、`file_search_call`、`mcp_call`。这些输出项的字段结构随上游而异，解析时应按 `type` 分支并容忍未知字段。若所选模型/渠道不支持某个托管工具，请求可能被上游以 `400` 拒绝，或被静默忽略。
+托管工具的执行发生在模型服务商一侧，客户端只在输出中看到相应的调用项，例如 `web_search_call`、`file_search_call`、`mcp_call`。这些输出项的字段结构随渠道而异，解析时应按 `type` 分支并容忍未知字段。若所选模型/渠道不支持某个托管工具，请求可能被渠道以 `400` 拒绝，或被静默忽略。
 
 ### 平台独立检索接口
 
@@ -568,7 +568,7 @@ Responses 的 `tools` 数组除 `type: "function"` 外，还可能出现由上�
 ```
 
 - `type: "json_object"`：只保证输出是一个合法 JSON 对象（在模型支持的前提下），不约束字段；通常需要在提示词中明确要求 JSON，并自行校验字段。
-- `type: "json_schema"`：在模型支持的前提下按 Schema 约束字段与类型。`strict` 是否生效取决于模型/上游；不支持该字段的模型可能返回 `400` 或忽略格式约束。
+- `type: "json_schema"`：在模型支持的前提下按 Schema 约束字段与类型。`strict` 是否生效取决于模型/渠道；不支持该字段的模型可能返回 `400` 或忽略格式约束。
 - `type: "text"` 或不传：普通文本输出。
 
 ### Responses：`text.format`
@@ -622,9 +622,9 @@ Responses 的 `tools` 数组除 `type: "function"` 外，还可能出现由上�
 
 | 场景 | 表现 | 处理建议 |
 | --- | --- | --- |
-| 请求体/工具定义非法 | `400`，常伴随 `invalid_request` 或上游 `invalid_request_error`。 | 检查 `tools` 的 JSON 结构与参数 Schema；确认字段符合所选接口（Chat 嵌套 `function`，Responses 扁平）。 |
-| 模型或分组不支持工具 | 模型忽略工具直接作答，或上游返回 `400`。 | 确认模型支持工具调用；不支持时改用模型侧可用的方案或纯文本流程。 |
-| 不支持的 `tool_choice` / `parallel_tool_calls` | 上游返回 `400`。 | 移除或改为默认值；改用普通 `tools` 请求。 |
+| 请求体/工具定义非法 | `400`，常伴随 `invalid_request` 或渠道 `invalid_request_error`。 | 检查 `tools` 的 JSON 结构与参数 Schema；确认字段符合所选接口（Chat 嵌套 `function`，Responses 扁平）。 |
+| 模型或分组不支持工具 | 模型忽略工具直接作答，或渠道返回 `400`。 | 确认模型支持工具调用；不支持时改用模型侧可用的方案或纯文本流程。 |
+| 不支持的 `tool_choice` / `parallel_tool_calls` | 渠道返回 `400`。 | 移除或改为默认值；改用普通 `tools` 请求。 |
 | 鉴权失败 | `401` 或 `403`。 | 检查令牌、模型权限与分组，见 [鉴权说明](/start/authentication/)。 |
 | 触发限流或并发超限 | `429`，可能带 `Retry-After`。 | 按提示退避重试并降低并发；见 [错误与限流](/start/errors-and-rate-limits/)。 |
 | 余额或订阅额度不足 | `403`，`code` 可能为 `insufficient_user_quota` 或 `pre_consume_token_quota_failed`。 | 检查账户余额与订阅额度，充值或调整后再试；原样重试无效。 |
@@ -635,7 +635,7 @@ Responses 的 `tools` 数组除 `type: "function"` 外，还可能出现由上�
 | 流内错误 | HTTP 已为 `200`，数据块出现错误对象或 `response.failed`。 | 见 [流式响应指南](/guide/streaming/) 的错误处理。 |
 
 :::caution[关于计费]
-工具定义、工具调用参数与工具结果都会占用输入/输出 token，计入对应模型的用量。上游托管的内置工具可能按其规则额外计费，平台独立检索接口也按其定价单独计费。具体以控制台账单与模型定价页为准。
+工具定义、工具调用参数与工具结果都会占用输入/输出 token，计入对应模型的用量。渠道托管的内置工具可能按其规则额外计费，平台独立检索接口也按其定价单独计费。具体以控制台账单与模型定价页为准。
 :::
 
 ## 相关页面

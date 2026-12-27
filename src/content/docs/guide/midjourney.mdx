@@ -5,7 +5,7 @@ sidebar:
   order: 8
 ---
 
-二五云SI 已接入河图 Midjourney 生图渠道。当前通过 OpenAI 兼容的 `POST /v1/images/generations` 提供 `midjourney`（通用主线）与 `midjourney-niji8`（Niji 8 动漫与东方二次元）两款模型，均位于 `Midjourney 生图` 分组（分组倍率 `1`）。调用方式与普通图像生成一致，不需要使用 `/mj/*` 等私有路由。
+二五云SI 已接入 Midjourney 生图渠道。当前通过 OpenAI 兼容的 `POST /v1/images/generations` 提供 `midjourney`（通用主线）与 `midjourney-niji8`（Niji 8 动漫与东方二次元）两款模型，均位于 `Midjourney 生图` 分组（分组倍率 `1`）。调用方式与普通图像生成一致，不需要使用 `/mj/*` 等私有路由。
 
 ## 接入概览
 
@@ -40,15 +40,15 @@ sidebar:
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `model` | string | 是 | `midjourney` 或 `midjourney-niji8`。 |
-| `prompt` | string | 是 | 提示词。可附带上游原生的提示词参数，例如 `--ar 16:9`；`midjourney` 需要 V9 时在 `prompt` 末尾加 `--v 9`（默认 8.2）。 |
+| `prompt` | string | 是 | 提示词。可附带渠道原生的提示词参数，例如 `--ar 16:9`；`midjourney` 需要 V9 时在 `prompt` 末尾加 `--v 9`（默认 8.2）。 |
 | `n` | integer | 否 | 固定为 `1`，省略时默认 `1`。不要传 `n=4` 或其它值：每次成功请求只返回一组 4 张图，按次收费，而不是按张或按 `n` 张计费。 |
-| `speed` | string | 否 | `midjourney` 的快/慢档：`"relax"`（默认，省略即 Relax）或 `"fast"`；暂不支持 Turbo。传入 `relax`/`fast` 之外的值可能被上游以 `400 invalid_media_option` 拒绝。 |
+| `speed` | string | 否 | `midjourney` 的快/慢档：`"relax"`（默认，省略即 Relax）或 `"fast"`；暂不支持 Turbo。传入 `relax`/`fast` 之外的值可能被渠道以 `400 invalid_media_option` 拒绝。 |
 | `quality` | string | 否 | `midjourney-niji8` 的画质档：`"auto"`（默认）或 `"hd"`。HD 不支持 `7:1`、`1:7`、`14:1`、`1:14` 画幅与 `mask`；当前 HD 与 auto 同价按次计费。 |
 | `images` | string[] | 否 | 参考图 URL 的 JSON 数组，最多 4 张，必须为 HTTPS 图片地址。不是文件上传：不接受 Base64、Data URL 或本地文件路径。 |
-| `response_format` | string | 否 | 图片返回形式，例如 `url` 或 `b64_json`；是否支持及默认行为以上游实际为准。 |
+| `response_format` | string | 否 | 图片返回形式，例如 `url` 或 `b64_json`；是否支持及默认行为以渠道实际为准。 |
 
 :::tip[提示词参数直接写在 prompt 里]
-画幅、版本等 Midjourney 原生参数写在 `prompt` 文本末尾，例如 `"雨后的东京街角 --ar 16:9"`、`"未来感产品海报 --ar 3:4 --v 9"`。这些参数由上游从提示词中解析，不需要额外的 JSON 字段。
+画幅、版本等 Midjourney 原生参数写在 `prompt` 文本末尾，例如 `"雨后的东京街角 --ar 16:9"`、`"未来感产品海报 --ar 3:4 --v 9"`。这些参数由渠道从提示词中解析，不需要额外的 JSON 字段。
 :::
 
 :::danger[参考图是 HTTPS 数组，不是上传]
@@ -57,7 +57,7 @@ sidebar:
 
 ## 响应
 
-成功时返回 HTTP 200 与 OpenAI 兼容的 JSON，生成结果位于 `data[]`。`midjourney` 与 `midjourney-niji8` 每次成功请求返回一组 4 张图，因此真实响应通常包含 4 个结果项，每项可能是 1K 图片的 URL。结果项出现 `url` 还是 `b64_json`，取决于 `response_format` 与上游实际实现。
+成功时返回 HTTP 200 与 OpenAI 兼容的 JSON，生成结果位于 `data[]`。`midjourney` 与 `midjourney-niji8` 每次成功请求返回一组 4 张图，因此真实响应通常包含 4 个结果项，每项可能是 1K 图片的 URL。结果项出现 `url` 还是 `b64_json`，取决于 `response_format` 与渠道实际实现。
 
 ```json title="响应结构示意（占位链接）"
 {
@@ -72,7 +72,7 @@ sidebar:
 ```
 
 :::caution[图片 URL 有时效，尽快转存]
-上游返回的图片 URL 可能仅在 24 小时内有效，也可能需要公网可直接访问。生成成功后请立即下载并转存到自己的对象存储或服务器，不要把响应中的临时 URL 当作长期资源地址。若响应返回 `b64_json`，请直接解码保存。
+渠道返回的图片 URL 可能仅在 24 小时内有效，也可能需要公网可直接访问。生成成功后请立即下载并转存到自己的对象存储或服务器，不要把响应中的临时 URL 当作长期资源地址。若响应返回 `b64_json`，请直接解码保存。
 :::
 
 ## 计费
@@ -206,13 +206,13 @@ OpenAI Python SDK 的 `images.generate` 没有通用的 `speed`、`images` 原�
 
 | HTTP 状态 / 现象 | 常见原因 | 处理建议 |
 | --- | --- | --- |
-| `400 invalid_media_option` | `midjourney` 的 `speed` 取值不是 `relax`/`fast`（例如传了其它档位或拼写错误），或上游判定媒体/参数选项无效。 | 将 `speed` 改为 `relax` 或 `fast`，或不传以使用 Relax；暂不支持 Turbo。同时核对 `images` 是否为 HTTPS URL 数组。 |
-| `400`，上游拒绝请求 | `n` 不等于 `1`；`images` 超过 4 张、不是 HTTPS URL 数组，或传了 Base64/本地路径；缺少 `prompt`；`midjourney-niji8` 使用了不支持的 `mask`，或 HD 使用了不支持的 `7:1`/`1:7`/`14:1`/`1:14` 画幅。 | 按字段约束修正：`prompt` 必填、`n=1`、`images` 最多 4 个 HTTPS URL；Niji 8 的 HD 避开上述极端画幅，且不要传 `mask`。 |
+| `400 invalid_media_option` | `midjourney` 的 `speed` 取值不是 `relax`/`fast`（例如传了其它档位或拼写错误），或渠道判定媒体/参数选项无效。 | 将 `speed` 改为 `relax` 或 `fast`，或不传以使用 Relax；暂不支持 Turbo。同时核对 `images` 是否为 HTTPS URL 数组。 |
+| `400`，渠道拒绝请求 | `n` 不等于 `1`；`images` 超过 4 张、不是 HTTPS URL 数组，或传了 Base64/本地路径；缺少 `prompt`；`midjourney-niji8` 使用了不支持的 `mask`，或 HD 使用了不支持的 `7:1`/`1:7`/`14:1`/`1:14` 画幅。 | 按字段约束修正：`prompt` 必填、`n=1`、`images` 最多 4 个 HTTPS URL；Niji 8 的 HD 避开上述极端画幅，且不要传 `mask`。 |
 | `401` | 未携带 API Key、Key 无效或已过期。 | 检查 `Authorization: Bearer sk-...` 与 Key 状态；不要把 Key 写进 URL 或前端代码。 |
 | `403` / `404` / 模型不可用 | Key 所属分组不包含 `Midjourney 生图`，或 Key 有模型限制、未开放对应模型；模型名拼写错误。 | 用 `GET /v1/models` 确认可见性；换用绑定 `Midjourney 生图` 或 Auto 包含该分组的 Key；只调用 `midjourney` / `midjourney-niji8`，不要调用不存在的 `midjourney-fast`。 |
-| `429` | 触发速率、并发限制或上游繁忙。 | 读取 `Retry-After`，降低并发并按指数退避重试；重试前评估按次计费影响。 |
-| `5xx` / 超时 | 上游临时异常，或生成耗时超过客户端超时。 | 为客户端设置足够的读取超时；重试前先确认上次请求是否已成功，避免重复计费。 |
-| `data` 中没有 `url` / 下载失败 | 上游返回结构不同或使用了 `b64_json`；图片 URL 过期、需公网访问或已被清理。 | 检查 `data[]` 中的实际字段；返回 `b64_json` 时直接解码保存，返回 URL 时生成后立即下载转存，不要长期依赖临时链接。 |
+| `429` | 触发速率、并发限制或渠道繁忙。 | 读取 `Retry-After`，降低并发并按指数退避重试；重试前评估按次计费影响。 |
+| `5xx` / 超时 | 渠道临时异常，或生成耗时超过客户端超时。 | 为客户端设置足够的读取超时；重试前先确认上次请求是否已成功，避免重复计费。 |
+| `data` 中没有 `url` / 下载失败 | 渠道返回结构不同或使用了 `b64_json`；图片 URL 过期、需公网访问或已被清理。 | 检查 `data[]` 中的实际字段；返回 `b64_json` 时直接解码保存，返回 URL 时生成后立即下载转存，不要长期依赖临时链接。 |
 
 :::caution[常见误区]
 - `midjourney-fast` 不是可用模型：快档用 `midjourney` + `speed: "fast"`，省略 `speed` 即 Relax。

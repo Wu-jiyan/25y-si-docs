@@ -158,7 +158,7 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 
    （`Tabs` 的子项为 `<TabItem>`；`Steps` 用 `<Steps>` 包裹普通有序列表 `1. … 2. …`，没有单独的 `Step` 组件。具体 props 以已安装的 `@astrojs/starlight` 类型定义为准。）
 8. **自定义块**：如确需在 MDX 中写原生 HTML/样式块，给最外层加 `class="not-content"`，避免被 Starlight 的 Markdown 排版规则二次处理。不要引入 React/Vue/Alpine 等运行时或远程脚本。
-9. **品牌与语气**：品牌统一写「二五云SI」或「25y.si」，不要出现上游开源项目或其它品牌名称；接入域名统一为 `https://25y.si/v1`。
+9. **品牌与语气**：品牌统一写「二五云SI」或「25y.si」，不要出现同类开源项目或其它品牌名称；接入域名统一为 `https://25y.si/v1`。
 
 ## 架构与部署
 

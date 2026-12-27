@@ -24,7 +24,7 @@ sidebar:
 
 ## 模型支持
 
-`model` 需要为当前分组已开放、且所选渠道上游支持 `/v1/audio/translations` 的模型。与 `/v1/audio/transcriptions` 相比，支持翻译端点的模型更少：OpenAI 兼容的 `whisper-1` 通常同时支持转写与翻译，但并非所有较新的转写模型都支持翻译。具体可用的 `model` 与能力以[模型列表](/api/models/list-models/)、[定价页](/api/models/pricing/)及渠道说明为准。
+`model` 需要为当前分组已开放、且所选渠道支持 `/v1/audio/translations` 的模型。与 `/v1/audio/transcriptions` 相比，支持翻译端点的模型更少：OpenAI 兼容的 `whisper-1` 通常同时支持转写与翻译，但并非所有较新的转写模型都支持翻译。具体可用的 `model` 与能力以[模型列表](/api/models/list-models/)、[定价页](/api/models/pricing/)及渠道说明为准。
 
 | 模型名（示例） | 说明 |
 | --- | --- |
@@ -41,27 +41,27 @@ DeepSeek 未提供本接口对应的音频翻译端点，其专用 ASR 模型也
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `file` | file | 是 | 待翻译的音频文件。常见格式包括 `mp3`、`mp4`/`m4a`、`mpeg`/`mpga`、`wav`、`webm` 等；支持的格式、大小和时长上限取决于模型与上游。网关取名为 `file` 的第一个文件。 |
+| `file` | file | 是 | 待翻译的音频文件。常见格式包括 `mp3`、`mp4`/`m4a`、`mpeg`/`mpga`、`wav`、`webm` 等；支持的格式、大小和时长上限取决于模型与渠道。网关取名为 `file` 的第一个文件。 |
 | `model` | string | 是 | 当前分组可用的语音翻译模型，见「模型支持」。 |
 | `prompt` | string | 否 | 可选的英文提示文本，用于引导专有名词、上下文或输出风格；是否生效取决于模型。 |
-| `response_format` | string | 否 | 响应格式，OpenAI 协议默认为 `json`。可选 `json`、`text`、`srt`、`vtt`、`verbose_json`，实际支持范围以模型和上游为准。 |
+| `response_format` | string | 否 | 响应格式，OpenAI 协议默认为 `json`。可选 `json`、`text`、`srt`、`vtt`、`verbose_json`，实际支持范围以模型和渠道为准。 |
 | `temperature` | number | 否 | 采样温度，常见范围为 `0` 到 `1`。部分模型不支持或会忽略该参数。 |
 
 :::caution[不支持 `language`]
-OpenAI 兼容翻译协议没有 `language` 参数，翻译结果固定为英文。网关虽然会原样转发表单文本字段，但上游可能拒绝或忽略未定义字段；请不要传递 `language`。
+OpenAI 兼容翻译协议没有 `language` 参数，翻译结果固定为英文。网关虽然会原样转发表单文本字段，但渠道可能拒绝或忽略未定义字段；请不要传递 `language`。
 :::
 
 :::note[其他表单字段]
-除上述字段外，其他表单文本字段也会原样转发给上游，网关不做额外解释或校验；是否生效完全取决于模型与上游。请只使用目标模型支持的表单字段。
+除上述字段外，其他表单文本字段也会原样转发给渠道，网关不做额外解释或校验；是否生效完全取决于模型与渠道。请只使用目标模型支持的表单字段。
 :::
 
 ## 响应
 
-网关将上游响应体原样返回，并保留上游的状态码与内容类型。不同 `response_format` 的响应形态如下：
+网关将渠道响应体原样返回，并保留渠道的状态码与内容类型。不同 `response_format` 的响应形态如下：
 
 | `response_format` | 响应形态 | 说明 |
 | --- | --- | --- |
-| `json`（默认） | JSON | 包含 `text` 字段（英文译文）；部分上游可能同时返回 `usage` |
+| `json`（默认） | JSON | 包含 `text` 字段（英文译文）；部分渠道可能同时返回 `usage` |
 | `text` | 纯文本 | 直接返回英文译文，不是 JSON |
 | `srt` | 纯文本 | 英文字幕，SubRip 格式 |
 | `vtt` | 纯文本 | 英文字幕，WebVTT 格式 |
@@ -75,10 +75,10 @@ OpenAI 兼容翻译协议没有 `language` 参数，翻译结果固定为英文�
 }
 ```
 
-`verbose_json` 的字段说明与转写接口一致：`segments` 中常见 `id`、`seek`、`start`、`end`、`text`、`tokens`、`temperature`、`avg_logprob`、`compression_ratio`、`no_speech_prob` 等字段；具体由模型与上游决定，可参考[语音转写](/api/audio/transcriptions/)中的字段表。
+`verbose_json` 的字段说明与转写接口一致：`segments` 中常见 `id`、`seek`、`start`、`end`、`text`、`tokens`、`temperature`、`avg_logprob`、`compression_ratio`、`no_speech_prob` 等字段；具体由模型与渠道决定，可参考[语音转写](/api/audio/transcriptions/)中的字段表。
 
 :::note[关于 usage]
-部分模型或上游会在 JSON 响应中附带 `usage`（例如输入、输出 token 数或用量明细）。网关原样透传该字段，不改变其结构；是否存在以及字段命名取决于模型与上游。
+部分模型或渠道会在 JSON 响应中附带 `usage`（例如输入、输出 token 数或用量明细）。网关原样透传该字段，不改变其结构；是否存在以及字段命名取决于模型与渠道。
 :::
 
 ## 与语音转写的区别
@@ -151,9 +151,9 @@ print(resp.json()["text"])
 | 401 | API Key 缺失、无效或已过期 |
 | 402 / 403 | 账户额度不足，或当前分组、令牌无权使用该模型 |
 | 404 | 模型不存在，或当前分组、渠道不支持该模型或本接口 |
-| 413 | 上传内容超过网关或上游允许的大小限制 |
-| 429 | 超出平台或上游的速率、并发限制 |
-| 5xx | 上游服务异常或超时，或网关处理上传/转发失败（例如缺少 `file` 文件字段、读取上传文件失败）；可先核对请求后重试 |
+| 413 | 上传内容超过网关或渠道允许的大小限制 |
+| 429 | 超出平台或渠道的速率、并发限制 |
+| 5xx | 渠道服务异常或超时，或网关处理上传/转发失败（例如缺少 `file` 文件字段、读取上传文件失败）；可先核对请求后重试 |
 
 - 仅支持 `multipart/form-data`，请使用 HTTP 客户端或 SDK 自动设置 boundary，不要手工拼接 boundary。
 - 并非所有转写模型都支持翻译端点；如果模型只支持 `/v1/audio/transcriptions`，调用本接口通常会返回 400 或 404 类错误，请按模型与渠道说明选择模型。

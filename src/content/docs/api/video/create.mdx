@@ -25,13 +25,13 @@ Authorization: Bearer $SI_API_KEY
 Content-Type: application/json
 ```
 
-Key 需要属于已开放目标视频模型的账号分组。当前 `返官链 视频` 分组已上架 8 个 llm2 `-gl` 模型，均走 `/v1/videos`；完整名单与 `seconds` 范围见[官链视频说明](/guide/official-video-link/)。其它模型的分组要求以[模型列表](/api/models/list-models/)与[模型与分组](/start/models-and-groups/)为准。API Key 的获取与安全使用见[鉴权](/start/authentication/)。
+Key 需要属于已开放目标视频模型的账号分组。当前 `返官链 视频` 分组已上架 8 个 `-gl` 模型，均走 `/v1/videos`；完整名单与 `seconds` 范围见[官链视频说明](/guide/official-video-link/)。其它模型的分组要求以[模型列表](/api/models/list-models/)与[模型与分组](/start/models-and-groups/)为准。API Key 的获取与安全使用见[鉴权](/start/authentication/)。
 
 ## 模型支持
 
-`model` 必须是当前 Key 分组中可用的视频模型，且上游插件支持 `openai-video`（`/v1/videos`）协议。可用模型与上架状态会变化，请以[模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)和模型页为准。
+`model` 必须是当前 Key 分组中可用的视频模型，且对应渠道的插件支持 `openai-video`（`/v1/videos`）协议。可用模型与上架状态会变化，请以[模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)和模型页为准。
 
-当前 `返官链 视频` 分组已上架的 8 个 llm2 `-gl` 官链模型为：`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`、`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`seedance2.6-flash-720p-ref-call-gl`、`happywan-720p-ref-gl`、`muse2.0-gl`。它们均走 `/v1/videos`，完成时由 llm2 `-gl` 渠道在响应顶层返回的 `url` / `video_url` 是可选官链字段，`/content` 仍可代理下载；实际分组与可见性以 `/api/pricing`、模型页与 `/v1/models` 实时为准，本文示例使用 `happywan-720p-ref-gl`。
+当前 `返官链 视频` 分组已上架的 8 个 `-gl` 官链模型为：`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`、`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`seedance2.6-flash-720p-ref-call-gl`、`happywan-720p-ref-gl`、`muse2.0-gl`。它们均走 `/v1/videos`，完成时由 `-gl` 渠道在响应顶层返回的 `url` / `video_url` 是可选官链字段，`/content` 仍可代理下载；实际分组与可见性以 `/api/pricing`、模型页与 `/v1/models` 实时为准，本文示例使用 `happywan-720p-ref-gl`。
 
 `/v1/videos` 的请求结构来自网关的视频任务插件，而不是所有模型共享一张固定参数表。不同模型/插件在以下几类字段上差异最大：
 
@@ -50,7 +50,7 @@ Key 需要属于已开放目标视频模型的账号分组。当前 `返官链 �
 | --- | --- | --- | --- |
 | `model` | string | 是 | 视频模型 ID，例如 `happywan-720p-ref-gl`；须为当前分组已开放且走 `/v1/videos` 的模型。 |
 | `prompt` | string | 通常必填 | 视频内容提示词。多数视频模型要求非空；长度、语言与是否支持负面提示由模型决定。 |
-| `seconds` | number | 视模型而定 | 成片时长（秒）。当前官链模型：Seedance 2.0 三款（`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`）为 4–15 的整数；`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`muse2.0-gl` 为 4–30 的整数；`happywan-720p-ref-gl` 为 4–45 的整数；按次固定价模型 `seedance2.6-flash-720p-ref-call-gl` 支持省略 `seconds`（传入时按插件为 4–30 的整数）。除按次模型外，上述按秒模型均需**显式传入整数 `seconds`**，缺失、小数或越界会在提交阶段返回 400。其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由上游决定，具体以模型说明为准。部分插件接受 `duration` 作为别名，但统一推荐使用 `seconds`，不要同时依赖两者。 |
+| `seconds` | number | 视模型而定 | 成片时长（秒）。当前官链模型：Seedance 2.0 三款（`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`）为 4–15 的整数；`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`muse2.0-gl` 为 4–30 的整数；`happywan-720p-ref-gl` 为 4–45 的整数；按次固定价模型 `seedance2.6-flash-720p-ref-call-gl` 支持省略 `seconds`（传入时按插件为 4–30 的整数）。除按次模型外，上述按秒模型均需**显式传入整数 `seconds`**，缺失、小数或越界会在提交阶段返回 400。其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由渠道决定，具体以模型说明为准。部分插件接受 `duration` 作为别名，但统一推荐使用 `seconds`，不要同时依赖两者。 |
 | `size` | string | 否 | 输出尺寸/画幅。仅部分模型支持，可用取值以模型说明为准。 |
 | `aspect_ratio` | string | 否 | 宽高比，例如 `16:9`、`9:16`。仅部分模型支持，且不一定与 `size` 同时生效。 |
 | `resolution` | string | 否 | 输出分辨率档位（如 `480p`、`720p`、`1080p` 等）。仅部分模型支持，允许取值以模型说明为准。 |
@@ -58,7 +58,7 @@ Key 需要属于已开放目标视频模型的账号分组。当前 `返官链 �
 | `input_reference` | file 或 string | 否 | 参考素材字段。部分模型在 `multipart/form-data` 中接受 `input_reference` 文件上传，也有模型在 JSON 中接受 URL/标识；只有模型支持时才可用。 |
 | `images` | array | 否 | 多张参考图。仅部分模型支持，元素形式以模型说明为准。 |
 | `metadata` | object | 否 | 可选的扩展元数据。JSON 请求中传对象；multipart 请求中按字符串传 JSON 对象。部分模型会从 `metadata` 中读取参考图、分辨率、种子等参数，具体以模型说明为准。 |
-| 其他模型特有字段 | 视模型而定 | 否 | 如 `seed`、`watermark`、`generate_audio`、`prompt_extend`、`mode` 等。只有对应模型/插件支持时才生效；未支持字段可能被忽略或被上游拒绝。 |
+| 其他模型特有字段 | 视模型而定 | 否 | 如 `seed`、`watermark`、`generate_audio`、`prompt_extend`、`mode` 等。只有对应模型/插件支持时才生效；未支持字段可能被忽略或被渠道拒绝。 |
 
 :::caution[不要写“万能字段”]
 不存在一组所有视频模型都支持的统一参数集合。例如 `seconds` 在 `happywan-720p-ref-gl` 等按秒模型是必填的整数（范围 4–15、4–30 或 4–45），在按次模型可省略，其他模型也可能只允许固定档位；`aspect_ratio`、`resolution`、`input_reference` 等也只对部分模型有效。上表列出的是网关与插件常见的字段类别，不代表每个模型都接受它们。请以所选模型当前说明与实际返回的参数错误为准。
@@ -108,7 +108,7 @@ curl https://25y.si/v1/videos \\
 | `progress` | integer | 进度值，初始为 0；仅用于展示，不要据此判断是否完成。 |
 | `created_at` | integer | 任务创建时间（Unix 秒）。 |
 
-创建响应通常不包含视频 URL、`seconds` 或 `completed_at`。成片需要等任务完成后通过查询接口获取。上游任务 ID 由本站内部保存，不出现在公开响应中，也不需要客户端使用。
+创建响应通常不包含视频 URL、`seconds` 或 `completed_at`。成片需要等任务完成后通过查询接口获取。渠道任务 ID 由本站内部保存，不出现在公开响应中，也不需要客户端使用。
 
 ## 异步流程与首步之后的调用
 
@@ -120,7 +120,7 @@ curl https://25y.si/v1/videos \\
 
 - **状态**：`queued`、`in_progress` 时继续等待；`completed` 时取成片；`failed` 时停止并查看错误。
 - **轮询建议**：首次约 3 秒后查询，间隔按约 1.5 倍递增，封顶约 15 秒；设置分钟级的总超时；`429` 时遵循 `Retry-After`。
-- **下载**：`happywan-720p-ref-gl` 等 8 个 llm2 `-gl` 官链模型完成时，由 llm2 `-gl` 渠道在响应顶层返回的 `url`/`video_url` 可能出现在响应中，可直接下载；`/content` 仍可代理下载，其他模型或没有官链时使用 `/content`。
+- **下载**：`happywan-720p-ref-gl` 等 8 个 `-gl` 官链模型完成时，由 `-gl` 渠道在响应顶层返回的 `url`/`video_url` 可能出现在响应中，可直接下载；`/content` 仍可代理下载，其他模型或没有官链时使用 `/content`。
 - **完整说明**：见[视频生成异步任务](/guide/video-tasks/)、[官链视频说明](/guide/official-video-link/)、[查询视频](/api/video/status/)与[下载视频](/api/video/content/)。
 
 ## 计费
@@ -242,9 +242,9 @@ print("已保存:", output)
 | `400`，`plugin_request_invalid` 或插件解码错误 | 模型与插件不匹配、字段类型错误（如 multipart 中 `metadata` 不是合法 JSON 字符串）等。 | 核对模型、字段名与值；参考模型说明或改用 JSON 请求。 |
 | `401` | 未携带、携带了无效或过期的 API Key。 | 检查 `Authorization`；不要原样重试。 |
 | `403` / `404` / 模型不可用 | Key 的分组未开放该模型，或该模型不支持 `/v1/videos`。 | 用 `GET /v1/models` 确认模型可见；检查分组权限与模型页。 |
-| `429` | 触发限流或上游繁忙。 | 读取 `Retry-After`；降低提交频率；不要在高压下并发出大量提交。 |
-| `5xx` / 请求超时 | 网关或上游临时错误，或上游处理超过网关等待时间。 | **任务可能已被受理**；先核对任务是否已创建，不要盲目重发。 |
-| 返回错误 JSON 而非任务对象 | 请求被拒绝或上游返回错误。 | 检查 HTTP 状态与错误体；不要把错误响应当作任务 ID 使用。 |
+| `429` | 触发限流或渠道繁忙。 | 读取 `Retry-After`；降低提交频率；不要在高压下并发出大量提交。 |
+| `5xx` / 请求超时 | 网关或渠道临时错误，或渠道处理超过网关等待时间。 | **任务可能已被受理**；先核对任务是否已创建，不要盲目重发。 |
+| 返回错误 JSON 而非任务对象 | 请求被拒绝或渠道返回错误。 | 检查 HTTP 状态与错误体；不要把错误响应当作任务 ID 使用。 |
 
 错误响应示例（任务类错误通常使用如下结构；鉴权等中间件错误可能是 OpenAI 风格的 `{"error": {...}}`）：
 
@@ -258,8 +258,8 @@ print("已保存:", output)
 
 其他注意事项：
 
-- 你只会用到本站返回的 `task_xxx`。上游任务 ID 由网关内部保存，不要把它用于本站接口。
-- `url`/`video_url` 只在官链模型（llm2 `-gl`）完成时可能返回，不是创建响应字段，也不是所有视频模型的通用字段。详见[官链视频说明](/guide/official-video-link/)。
+- 你只会用到本站返回的 `task_xxx`。渠道任务 ID 由网关内部保存，不要把它用于本站接口。
+- `url`/`video_url` 只在官链模型（`-gl`）完成时可能返回，不是创建响应字段，也不是所有视频模型的通用字段。详见[官链视频说明](/guide/official-video-link/)。
 - 生成可能很慢（数分钟级），客户端应为轮询整体设置分钟级总超时；不要把短超时当成任务失败并立即重新提交。
 
 ## 相关链接

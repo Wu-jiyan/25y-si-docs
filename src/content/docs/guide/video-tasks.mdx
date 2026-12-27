@@ -5,15 +5,15 @@ sidebar:
   order: 6
 ---
 
-视频生成通常需要数十秒到数分钟，无法在一个 HTTP 请求内返回最终文件。二五云SI 使用 OpenAI 风格的异步任务接口：先创建任务拿到任务 ID，再轮询任务状态，完成后读取结果。带 `-gl` 后缀的 llm2 官链模型会在完成响应中额外返回官方签名直链；所有插件视频模型都可以通过本站的 `/content` 代理下载成片。
+视频生成通常需要数十秒到数分钟，无法在一个 HTTP 请求内返回最终文件。二五云SI 使用 OpenAI 风格的异步任务接口：先创建任务拿到任务 ID，再轮询任务状态，完成后读取结果。带 `-gl` 后缀的官链模型会在完成响应中额外返回官方签名直链；所有插件视频模型都可以通过本站的 `/content` 代理下载成片。
 
-当前 `返官链 视频` 分组已上架 8 个 llm2 `-gl` 模型：`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`、`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`seedance2.6-flash-720p-ref-call-gl`、`happywan-720p-ref-gl`、`muse2.0-gl`。它们均走 `/v1/videos`，由 llm2 `-gl` 渠道在完成响应顶层返回 `url` / `video_url`（可选字段，缺失或失效时仍可用 `/content` 代理下载）；实际可见性以 `/api/pricing`、模型页与模型列表实时为准，本页示例使用 `happywan-720p-ref-gl`。
+当前 `返官链 视频` 分组已上架 8 个 `-gl` 模型：`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`、`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl`、`seedance2.6-flash-720p-ref-call-gl`、`happywan-720p-ref-gl`、`muse2.0-gl`。它们均走 `/v1/videos`，由 `-gl` 渠道在完成响应顶层返回 `url` / `video_url`（可选字段，缺失或失效时仍可用 `/content` 代理下载）；实际可见性以 `/api/pricing`、模型页与模型列表实时为准，本页示例使用 `happywan-720p-ref-gl`。
 
 | 步骤 | 方法与路径 | 作用 |
 | --- | --- | --- |
 | 1. 创建 | `POST https://25y.si/v1/videos` | 提交生成参数，返回任务对象与任务 ID |
 | 2. 轮询 | `GET https://25y.si/v1/videos/{task_id}` | 查询 `queued`、`in_progress`、`completed`、`failed` 等状态 |
-| 3a. 官链下载 | 完成响应中的 `url` 或 `video_url` | 仅官链模型/渠道可能返回，直连上游签名地址下载 |
+| 3a. 官链下载 | 完成响应中的 `url` 或 `video_url` | 仅官链模型/渠道可能返回，直连渠道签名地址下载 |
 | 3b. 代理下载 | `GET https://25y.si/v1/videos/{task_id}/content` | 所有插件视频模型的通用兜底，需本站鉴权 |
 
 接口字段的完整定义见[创建视频](/api/video/create/)、[查询视频](/api/video/status/)与[下载视频](/api/video/content/)。官链的专项说明见[官链视频说明](/guide/official-video-link/)，可直接运行的完整脚本见[官链视频完整示例](/cookbook/video-official-link/)。
@@ -31,7 +31,7 @@ POST /v1/videos
       └───────────► failed（停止轮询；error 可能包含 code 与 message）
 ```
 
-前端的进度条只适合展示 `progress`；判断终态与下一步动作要看 `status`。`queued` 表示任务已受理、等待上游调度；`in_progress` 表示上游生成中；只有 `completed` 才可以取成片。
+前端的进度条只适合展示 `progress`；判断终态与下一步动作要看 `status`。`queued` 表示任务已受理、等待渠道调度；`in_progress` 表示渠道生成中；只有 `completed` 才可以取成片。
 
 ## 第一步：创建任务
 
@@ -65,20 +65,20 @@ curl -sS https://25y.si/v1/videos \\
 | --- | --- | --- |
 | `model` | string | 必填。当前 Key 分组中可用的视频模型，以[模型列表](/api/models/list-models/)与[定价页](/api/models/pricing/)为准。 |
 | `prompt` | string | 通常必填。视频提示词；内容与长度限制由模型决定。 |
-| `seconds` | number | 成片时长（秒）。当前官链模型的范围各不相同：Seedance 2.0 三款（`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`）为 4–15 的整数；`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl` 与 `muse2.0-gl` 为 4–30 的整数；`happywan-720p-ref-gl` 为 4–45 的整数；按次固定价模型 `seedance2.6-flash-720p-ref-call-gl` 支持省略 `seconds`（传入时按插件为 4–30 的整数）。除按次模型外，上述按秒模型均需显式传入整数 `seconds`；其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由上游决定，具体以模型说明与插件为准。 |
+| `seconds` | number | 成片时长（秒）。当前官链模型的范围各不相同：Seedance 2.0 三款（`seedance2.0-720p-ref-gl`、`seedance2.0-fast-720p-ref-gl`、`seedance2.0-mini-720p-ref-gl`）为 4–15 的整数；`seedance2.5-720p-gl`、`seedance2.6-flash-480p-ref-gl` 与 `muse2.0-gl` 为 4–30 的整数；`happywan-720p-ref-gl` 为 4–45 的整数；按次固定价模型 `seedance2.6-flash-720p-ref-call-gl` 支持省略 `seconds`（传入时按插件为 4–30 的整数）。除按次模型外，上述按秒模型均需显式传入整数 `seconds`；其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由渠道决定，具体以模型说明与插件为准。 |
 | `size`、`aspect_ratio`、`resolution` | string | 画幅或分辨率。仅部分模型支持，是否可选与允许值以模型说明为准，不是所有模型的统一字段。 |
 | `image`、`input_reference`、`images` | 视模型而定 | 图生视频 / 首帧 / 参考图。字段名、是 URL 还是上传文件、可接收数量均由模型与插件决定；部分模型支持 multipart 的 `input_reference` 文件字段。 |
-| 其他字段 | 视模型而定 | 例如 `seed`、`metadata`、`watermark`、`generate_audio`、`mode` 等模型特有参数，只在对应模型/渠道生效；未支持的字段可能被忽略或被上游拒绝。 |
+| 其他字段 | 视模型而定 | 例如 `seed`、`metadata`、`watermark`、`generate_audio`、`mode` 等模型特有参数，只在对应模型/渠道生效；未支持的字段可能被忽略或被渠道拒绝。 |
 
 :::caution[不要给所有模型套用同一组字段]
-不同视频插件对字段的要求差异很大：有的要求显式传 `seconds`，有的只接受 4、6、8 秒等固定档位，有的允许省略时长由上游决定；有的接收 URL 形式的参考图，有的支持上传文件，还有的只接受特定字段（例如将参考图放在 `metadata` 中）。调用前请查看所选模型的当前说明，并以接口返回的参数错误为准调整。
+不同视频插件对字段的要求差异很大：有的要求显式传 `seconds`，有的只接受 4、6、8 秒等固定档位，有的允许省略时长由渠道决定；有的接收 URL 形式的参考图，有的支持上传文件，还有的只接受特定字段（例如将参考图放在 `metadata` 中）。调用前请查看所选模型的当前说明，并以接口返回的参数错误为准调整。
 :::
 
-## 任务 ID 与上游任务 ID
+## 任务 ID 与渠道任务 ID
 
 创建成功后返回的 `id` 形如 `task_xxx`，由二五云SI 生成，是**本站公开任务 ID**。轮询、下载 `/content`、在控制台查询任务都使用这个 ID。
 
-上游供应商自己的任务 ID 由本站内部保存并用于向上游查询、拉取成片；它不属于公开 API 字段，通常也不会出现在响应中。请不要把上游任务 ID 或从其他渠道得到的 ID 拼到本站 URL 中，也不要尝试解析 `task_...` 的内部结构——把它当作不透明字符串原样保存即可。
+外部供应商自己的任务 ID 由本站内部保存并用于向渠道查询、拉取成片；它不属于公开 API 字段，通常也不会出现在响应中。请不要把渠道任务 ID 或从其他渠道得到的 ID 拼到本站 URL 中，也不要尝试解析 `task_...` 的内部结构——把它当作不透明字符串原样保存即可。
 
 ## 第二步：轮询任务状态
 
@@ -89,19 +89,19 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 
 | `status` | 含义 | 建议动作 |
 | --- | --- | --- |
-| `queued` | 已受理，排队等待上游调度。 | 继续按退避策略轮询。 |
+| `queued` | 已受理，排队等待渠道调度。 | 继续按退避策略轮询。 |
 | `in_progress` | 正在生成。 | 继续轮询；`progress` 可能不是线性增长。 |
 | `completed` | 生成成功。 | 读取 `url`/`video_url`（仅官链模型可能返回），并用 `/content` 兜底；详见[查询视频](/api/video/status/)。 |
 | `failed` | 生成失败。 | 停止轮询，查看 `error.code` 与 `error.message`；不要自动重发同一请求。 |
 
-任务状态主要由本站后台向上游推进。轮询请求通常读取本站已保存的最新状态（个别渠道会实时向上游查询），因此无需以秒级高频轮询。
+任务状态主要由本站后台向渠道推进。轮询请求通常读取本站已保存的最新状态（个别渠道会实时向渠道查询），因此无需以秒级高频轮询。
 
 ### 轮询频率与客户端超时
 
 推荐的客户端策略：
 
 - 首次等待约 3 秒再查询，之后每次间隔按约 1.5 倍递增，封顶 15 秒左右；
-- 为整个等待过程设置总截止时间（例如 30 分钟或更长；实际耗时随排队、模型与上游负载变化，历史上有数分钟才完成的情况）；
+- 为整个等待过程设置总截止时间（例如 30 分钟或更长；实际耗时随排队、模型与渠道负载变化，历史上有数分钟才完成的情况）；
 - 遇到 `429` 遵循响应中的 `Retry-After` 并降低频率；GET 请求遇到网络错误或 5xx 可有限次退避重试；
 - 长时间停在 `queued`/`in_progress` 不代表失败，不要用几十秒的短超时判定任务失败；
 - 总超时后停止本轮轮询并保留任务 ID，稍后到控制台核对，不要立即重复提交同一提示词。
@@ -112,7 +112,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 
 ### 方式一：官方直链（仅官链模型可能返回）
 
-当模型由 llm2 上游的官链插件提供（`-gl` 系列）且任务完成时，查询响应可能包含 `url` 与 `video_url`：
+当模型由官链插件提供（`-gl` 系列）且任务完成时，查询响应可能包含 `url` 与 `video_url`：
 
 ```json title="completed（官链插件示意，链接为占位）"
 {
@@ -123,14 +123,14 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
   "progress": 100,
   "created_at": 1760000000,
   "completed_at": 1760000227,
-  "url": "https://<上游返回的签名域名>/<路径>?<签名参数>",
-  "video_url": "https://<上游返回的签名域名>/<路径>?<签名参数>"
+  "url": "https://<渠道返回的签名域名>/<路径>?<签名参数>",
+  "video_url": "https://<渠道返回的签名域名>/<路径>?<签名参数>"
 }
 ```
 
-- `url` 与 `video_url` 都可能出现，也可能只有其中一个；两者通常指向同一条上游官方直链。代码中可取 `info.get("url") or info.get("video_url")`。
-- 它们是上游返回的官方签名直链，域名由上游决定（常见示例为 `*.jianying.com` 子域名，但并非固定承诺），文档与示例不保证任何域名，应以实际响应为准。
-- 直链带有签名，可能有时效，也可能被上游清理而失效。拿到后应尽快下载并转存到自己的对象存储或 CDN；不要把直链直接作为长期资源地址暴露在前端。
+- `url` 与 `video_url` 都可能出现，也可能只有其中一个；两者通常指向同一条官方直链。代码中可取 `info.get("url") or info.get("video_url")`。
+- 它们是渠道返回的官方签名直链，域名由渠道决定（常见示例为 `*.example.com` 子域名，但并非固定承诺），文档与示例不保证任何域名，应以实际响应为准。
+- 直链带有签名，可能有时效，也可能被渠道清理而失效。拿到后应尽快下载并转存到自己的对象存储或 CDN；不要把直链直接作为长期资源地址暴露在前端。
 - 直链 URL 属于敏感信息，请勿粘贴到公开文档、工单、日志或聊天记录中。
 - **下载直链时不要携带本站的 `Authorization` 请求头**。直链位于第三方域名，不需要本站鉴权，带上 Key 反而会泄露凭证。
 - 官链是渠道级扩展字段，**不是 OpenAI 视频协议的标准字段，也不是所有视频模型通用的能力**。其它模型或渠道的完成响应可能没有 `url`/`video_url`，这属于正常情况，此时使用 `/content`。
@@ -145,9 +145,9 @@ curl -L --fail -o output.mp4 \\
   -H "Authorization: Bearer $SI_API_KEY"
 ```
 
-- `GET` 与 `HEAD` 均可使用，成功时返回视频二进制流，通常为 `video/mp4`，具体 `Content-Type` 由上游文件决定。
-- 这是本站的流式代理：网关向上游取流并转发给你，需要 Bearer API Key，且只允许查询属于当前账号的任务；任务必须已经 `completed`。
-- 支持 `Range` 分段请求（是否生效取决于上游文件）、条件请求与 `HEAD` 探测，便于断点续传和校验。
+- `GET` 与 `HEAD` 均可使用，成功时返回视频二进制流，通常为 `video/mp4`，具体 `Content-Type` 由渠道文件决定。
+- 这是本站的流式代理：网关向渠道取流并转发给你，需要 Bearer API Key，且只允许查询属于当前账号的任务；任务必须已经 `completed`。
+- 支持 `Range` 分段请求（是否生效取决于渠道文件）、条件请求与 `HEAD` 探测，便于断点续传和校验。
 - 响应头包含 `Cache-Control: private, no-store` 等安全限制；请不要绕过鉴权或缓存代理结果到共享缓存。
 - 若返回 `410`（产物已过期/被清理）或 `404`，或官链失效，可先尝试本接口兜底；若两者都不可用，通常只能重新生成任务。
 
@@ -162,8 +162,8 @@ curl -L --fail -o output.mp4 \\
 ### 失败处理
 
 - `failed` 是终态：停止轮询，读取 `error` 中的 `code`/`message`。不同模型给出的错误可能较笼统，不要仅凭固定文案做逻辑判断，也不要对同一请求无限自动重试。
-- 常见失败包括提示词或参数不合法、参考图或输入素材不可用、内容审核拦截、上游排队/生成超时、上游服务异常等。
-- 如果任务失败且被判定为平台/上游原因，可能按规则退款；具体结果以账单为准。必要重试前先修正参数。
+- 常见失败包括提示词或参数不合法、参考图或输入素材不可用、内容审核拦截、渠道排队/生成超时、渠道服务异常等。
+- 如果任务失败且被判定为平台/渠道原因，可能按规则退款；具体结果以账单为准。必要重试前先修正参数。
 
 ### 避免重复提交
 
@@ -181,7 +181,7 @@ curl -L --fail -o output.mp4 \\
 - [创建视频](/api/video/create/)：`POST /v1/videos` 的请求字段、multipart 说明与示例。
 - [查询视频](/api/video/status/)：`GET /v1/videos/{task_id}` 的响应字段与状态取值。
 - [下载视频](/api/video/content/)：`GET|HEAD /v1/videos/{task_id}/content` 的流式下载、Range 与错误。
-- [官链视频说明](/guide/official-video-link/)：llm2 `-gl` 官链模型、`url`/`video_url` 与直接下载。
+- [官链视频说明](/guide/official-video-link/)：`-gl` 官链模型、`url`/`video_url` 与直接下载。
 - [官链视频完整示例](/cookbook/video-official-link/)：提交、轮询、官链下载与 `/content` 兜底的完整脚本。
 - [异步任务与产物](/api/tasks/tasks/)：通用任务接口。
 - [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)、[模型与分组](/start/models-and-groups/)：确认可用视频模型、端点与计费。
