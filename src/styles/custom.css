@@ -59,7 +59,10 @@
   --sl-color-text-accent: var(--sl-color-accent);
   --sl-color-text-invert: oklch(0.17 0.02 255);
   --sl-color-bg: var(--sl-color-black);
-  --sl-color-bg-nav: oklch(0.185 0.014 255 / 0.86);
+  /* Plain sRGB fallbacks keep the top bar opaque enough when OKLCH or backdrop-filter is unavailable. */
+  --sl-color-bg-nav: rgba(15, 19, 25, 0.86);
+  --si-header-solid-bg: #0f1319;
+  --si-header-border: #21272e;
   --sl-color-bg-sidebar: oklch(0.195 0.014 255);
   --sl-color-bg-inline-code: oklch(0.285 0.02 252);
   --sl-color-bg-accent: var(--sl-color-accent);
@@ -166,7 +169,9 @@
   --sl-color-text-accent: var(--sl-color-accent);
   --sl-color-text-invert: oklch(1 0 0);
   --sl-color-bg: oklch(1 0 0);
-  --sl-color-bg-nav: oklch(1 0 0 / 0.86);
+  --sl-color-bg-nav: rgba(255, 255, 255, 0.86);
+  --si-header-solid-bg: #ffffff;
+  --si-header-border: #e1e7ed;
   --sl-color-bg-sidebar: oklch(0.988 0.004 248);
   --sl-color-bg-inline-code: oklch(0.952 0.012 248);
   --sl-color-bg-accent: var(--si-brand-strong);
@@ -304,10 +309,27 @@ select:focus-visible {
    ========================================================================== */
 
 header.header {
-  border-bottom-color: var(--sl-color-hairline-shade);
-  background-color: var(--sl-color-bg-nav);
-  -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  border-bottom-color: var(--si-header-border);
+  /* Solid fallback while the backdrop-filter feature queries below are pending. */
+  background-color: var(--si-header-solid-bg);
   backdrop-filter: blur(20px) saturate(1.5);
+}
+
+/* Only switch to a translucent surface when the browser can blur the backdrop. */
+@supports (backdrop-filter: blur(1px)) {
+  header.header {
+    background-color: var(--sl-color-bg-nav);
+  }
+}
+
+/* On phones the header sits over scrolling content, so use a solid surface. */
+@media (max-width: 49.999em) {
+  header.header {
+    background-color: var(--si-header-solid-bg);
+  }
 }
 
 .si-header {
@@ -315,24 +337,73 @@ header.header {
   align-items: center;
   justify-content: space-between;
   gap: var(--sl-nav-gap);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   height: 100%;
 }
 
 .si-header__title {
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   overflow: clip;
   margin: -0.25rem;
   padding: 0.25rem;
 }
 
 .si-header__search {
-  min-width: 0;
+  display: flex;
+  flex: 0 0 auto;
   align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
 }
 
 .si-header__right {
+  display: none;
   align-items: center;
+  min-width: 0;
   gap: 0.7rem;
+}
+
+.si-header__search site-search {
+  display: contents;
+}
+
+.si-header__search site-search button[data-open-modal] {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 50em) {
+  .si-header__search {
+    flex: initial;
+    justify-content: flex-start;
+    margin-inline-start: 0;
+  }
+
+  .si-header__right {
+    display: flex;
+  }
+}
+
+@media (max-width: 49.999em) {
+  /* Keep the compact search icon even if utility-layer classes are unavailable. */
+  .si-header__search site-search button[data-open-modal] > span,
+  .si-header__search site-search button[data-open-modal] > kbd {
+    display: none;
+  }
+}
+
+/* The mobile TOC strip sits under the fixed header and has no blur of its own. */
+mobile-starlight-toc nav {
+  background-color: var(--si-header-solid-bg);
+  border-top-color: var(--si-header-border);
 }
 
 .si-header__nav {
@@ -394,6 +465,7 @@ header.header {
 }
 
 .si-header__controls {
+  display: flex;
   align-items: center;
   gap: 0.2rem;
 }
