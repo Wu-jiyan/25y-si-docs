@@ -32,7 +32,7 @@ sidebar:
 
 以上模型均走 `/v1/videos`，支持 `openai-video` 端点；官链是 `-gl` 渠道在完成响应顶层返回的 `url` / `video_url`，`/content` 仍可代理下载。模型 ID 不再包含分辨率，以上 `-gl` 模型都只有单一分辨率，请通过请求参数 `resolution`（或 `size` 别名）选择：可以显式传入对应档位，也可以省略（渠道默认即唯一支持值）。除按次的 `doubao-seedance-2-6-flash-ref-call-gl` 可省略 `seconds` 外，其余按秒模型都必须显式传入整数 `seconds`（范围见上），以对应模型说明和插件为准。实际可见性与分组请以实时[模型列表](/api/models/list-models/)、`/api/pricing` 和模型页为准。本页示例使用 `happywan-ref-gl`。
 
-`视频 返官链` 是专用的官链视频分组：调用上述模型需要一把分组为 `视频 返官链` 的 Key，或一把 `auto` 列表包含 `视频 返官链` 的 Key。另一个视频分组 `视频生成`（`group_ratio` 为 `1`，无 badge，`usable_group` 说明为「多渠道视频生成模型分组」）当前上架 57 款模型（原有 12 款 + 新增 43 款合作伙伴模型 + 2 款 Gemini Omni）；其中 ID 以 `-mc` 结尾的 Seedance 模型共 7 款（原有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，以及新增 `doubao-seedance-2-0-fast-mc`、`doubao-seedance-2-0-mini-mc`、`doubao-seedance-2-5-flash-mc`、`doubao-seedance-2-5-mc`）在渠道返回官方地址时也可能携带 `url` / `video_url`，**属于条件返回、不保证每次调用都有**；它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中。`视频生成` 的其余模型（包括其余新增合作伙伴模型与 2 款 Omni）不保证官方直链，该分组没有新增 `-gl` 模型。`视频生成` 的完整清单、参数与计费差异见[视频任务指南](/guide/video-tasks/)；调用其中模型需要分组为 `视频生成` 的 Key，或 `auto` 列表包含 `视频生成` 的 Key。
+`视频 返官链` 是专用的官链视频分组：调用上述模型需要一把分组为 `视频 返官链` 的 Key，或一把 `auto` 列表包含 `视频 返官链` 的 Key。另一个视频分组 `视频生成`（`group_ratio` 为 `1`，无 badge，`usable_group` 说明为「多渠道视频生成模型分组」）当前上架 58 款模型（原有 12 款 + 新增 43 款合作伙伴模型 + 2 款 Gemini Omni + 1 款带水印的 `vids-omni-1.2-flash`）；其中 ID 以 `-mc` 结尾的 Seedance 模型共 7 款（原有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，以及新增 `doubao-seedance-2-0-fast-mc`、`doubao-seedance-2-0-mini-mc`、`doubao-seedance-2-5-flash-mc`、`doubao-seedance-2-5-mc`）在渠道返回官方地址时也可能携带 `url` / `video_url`，**属于条件返回、不保证每次调用都有**；它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中。`视频生成` 的其余模型（包括其余新增合作伙伴模型、2 款 Gemini Omni 与 `vids-omni-1.2-flash`）不保证官方直链，该分组没有新增 `-gl` 模型。`视频生成` 的完整清单、参数与计费差异见[视频任务指南](/guide/video-tasks/)；调用其中模型需要分组为 `视频生成` 的 Key，或 `auto` 列表包含 `视频生成` 的 Key。
 
 `-gl` 只是 `视频 返官链` 分组内命名上的识别特征，上述 7 款 Seedance `-mc` 模型则位于 `视频生成`。是否真正返回官链最终取决于**该模型在调用时的实际响应是否包含 `url` 或 `video_url`**；即使属于上述模型，渠道未提供官方地址时也不会有这两个字段，完成响应不保证包含。其余视频模型不保证官方直链。
 
@@ -44,7 +44,7 @@ sidebar:
 | 任务仍在 `queued` / `in_progress` | 没有成片链接 | 继续轮询，不要尝试拼接或猜测链接 |
 | 任务 `failed` | 不应有可用成片链接 | 停止轮询，按失败原因处理 |
 
-调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点，并核对 `enable_groups` 是否包含目标模型所在分组（`视频 返官链` 或 `视频生成`）。当前已上架的 8 个 `-gl` 模型均位于 `视频 返官链` 分组且都走 `/v1/videos`；除按次的 `doubao-seedance-2-6-flash-ref-call-gl` 可省略 `seconds` 外，按秒模型需要显式传入整数 `seconds`：Seedance 2.0 三款 4–15 秒，`doubao-seedance-2-5-gl`、`doubao-seedance-2-6-flash-ref-gl`、`muse-video-2.0-gl` 4–30 秒，`happywan-ref-gl` 4–45 秒。`视频生成` 的 57 款模型不在 `视频 返官链` 分组中，其中 Seedance `-mc` 模型（共 7 款）仅条件返回官链，完整清单与 `seconds`、`resolution`、`size` 约束见[视频任务指南](/guide/video-tasks/)。输入素材与按秒或按次计费差异以对应模型说明和定价为准，不要假设全部相同。
+调用前建议先用[模型列表](/api/models/list-models/)确认当前 Key 可见的目标模型，用[模型定价数据](/api/models/pricing/)中的 `supported_endpoint_types` 确认其为 `openai-video` 视频端点，并核对 `enable_groups` 是否包含目标模型所在分组（`视频 返官链` 或 `视频生成`）。当前已上架的 8 个 `-gl` 模型均位于 `视频 返官链` 分组且都走 `/v1/videos`；除按次的 `doubao-seedance-2-6-flash-ref-call-gl` 可省略 `seconds` 外，按秒模型需要显式传入整数 `seconds`：Seedance 2.0 三款 4–15 秒，`doubao-seedance-2-5-gl`、`doubao-seedance-2-6-flash-ref-gl`、`muse-video-2.0-gl` 4–30 秒，`happywan-ref-gl` 4–45 秒。`视频生成` 的 58 款模型不在 `视频 返官链` 分组中，其中 Seedance `-mc` 模型（共 7 款）仅条件返回官链，完整清单与 `seconds`、`resolution`、`size` 约束见[视频任务指南](/guide/video-tasks/)。输入素材与按秒或按次计费差异以对应模型说明和定价为准，不要假设全部相同。
 
 ## 完整调用流程
 
@@ -262,5 +262,5 @@ curl -L --fail -o fallback-video.mp4 \\
 - [创建视频](/api/video/create/)：提交字段、multipart、响应结构。
 - [查询视频](/api/video/status/)：状态与字段，含官链字段说明。
 - [下载视频](/api/video/content/)：`/content` 代理流、Range 与错误码。
-- [视频任务指南](/guide/video-tasks/)：`视频生成` 分组 57 款模型清单、参数约束与计费说明。
+- [视频任务指南](/guide/video-tasks/)：`视频生成` 分组 58 款模型清单、参数约束与计费说明。
 - [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)、[模型与分组](/start/models-and-groups/)：确认当前可用的视频模型与分组权限。

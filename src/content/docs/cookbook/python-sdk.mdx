@@ -24,7 +24,7 @@ pip install -U openai requests
 | `SI_MODEL` | 对话脚本 | 选填，默认示例 `deepseek-v4.1-flash-1214`；建议显式设为 `GET /v1/models` 中当前可用的模型 ID。 |
 | `SI_BASE_URL` | 两个脚本 | 选填，默认 `https://25y.si/v1`；备用入口为 `https://ai.idcidiot.com/v1`。 |
 | `SI_VIDEO_API_KEY` | 视频脚本 | 运行视频脚本时必填；必须是一把能调用目标视频模型的 Key：调用 `视频 返官链` 的模型需要该分组 Key（或 Auto 列表含 `视频 返官链`），调用 `视频生成` 的模型需要 `视频生成` 分组 Key（或 Auto 列表含 `视频生成`）。 |
-| `SI_VIDEO_MODEL` | 视频脚本 | 选填，默认示例 `happywan-ref-gl`（`视频 返官链` 分组）；`视频 返官链` 已上架 8 个 `-gl` 模型，`视频生成` 已上架 57 款模型（原有 12 款 + 43 款新增合作伙伴 + 2 款 Gemini Omni；完整名单与 `seconds`、`resolution`/`size` 约束见[视频任务指南](/guide/video-tasks/)），实际可选以模型列表与定价为准。 |
+| `SI_VIDEO_MODEL` | 视频脚本 | 选填，默认示例 `happywan-ref-gl`（`视频 返官链` 分组）；`视频 返官链` 已上架 8 个 `-gl` 模型，`视频生成` 已上架 58 款模型（原有 12 款 + 43 款新增合作伙伴 + 2 款 Gemini Omni + 1 款带水印的 `vids-omni-1.2-flash`；完整名单与 `seconds`、`resolution`/`size` 约束见[视频任务指南](/guide/video-tasks/)），实际可选以模型列表与定价为准。 |
 
 ```bash
 export SI_API_KEY="sk-..."
@@ -33,7 +33,7 @@ export SI_VIDEO_API_KEY="sk-..."             # 需要能调用视频模型；可
 ```
 
 :::caution[模型名与时长参数会变化]
-示例中的 `deepseek-v4.1-flash-1214`、`happywan-ref-gl` 只用于演示，可能调整或下架；`happywan-ref-gl` 当前要求 `seconds` 为 4–45 的整数，且只支持 `720p`（请求中可显式传 `resolution: "720p"`，省略时默认也是 `720p`）。模型 ID 不再包含分辨率；`视频 返官链` 的 8 个 `-gl` 模型与 `视频生成` 的 57 款模型都走 `/v1/videos` 流程，但 `seconds`、`resolution`/`size`、输入素材与按秒或按次计费各不相同，详见[视频任务指南](/guide/video-tasks/)。调用前请用 `GET /v1/models` 与[模型广场](https://25y.si/pricing)确认。
+示例中的 `deepseek-v4.1-flash-1214`、`happywan-ref-gl` 只用于演示，可能调整或下架；`happywan-ref-gl` 当前要求 `seconds` 为 4–45 的整数，且只支持 `720p`（请求中可显式传 `resolution: "720p"`，省略时默认也是 `720p`）。模型 ID 不再包含分辨率；`视频 返官链` 的 8 个 `-gl` 模型与 `视频生成` 的 58 款模型都走 `/v1/videos` 流程，但 `seconds`、`resolution`/`size`、输入素材与按秒或按次计费各不相同，详见[视频任务指南](/guide/video-tasks/)。调用前请用 `GET /v1/models` 与[模型广场](https://25y.si/pricing)确认。
 :::
 
 ## 完整示例：对话（非流式、流式与错误处理）
