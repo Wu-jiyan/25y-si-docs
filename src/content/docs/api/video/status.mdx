@@ -7,7 +7,7 @@ sidebar:
 
 `GET https://25y.si/v1/videos/{task_id}`
 
-查询视频生成任务的状态与结果。提交任务后，使用[创建视频](/api/video/create/)返回的任务 ID 轮询本接口，直到 `status` 变为 `completed` 或 `failed`。任务完成后，`视频 返官链` 的 `-gl` 官链模型以及 `视频生成` 中三款 Seedance `-mc` 模型的响应在渠道返回官方地址时可能包含官方直链 `url`/`video_url`（后者不保证每次）；其余模型不保证，使用 [`/content`](/api/video/content/) 下载成片。
+查询视频生成任务的状态与结果。提交任务后，使用[创建视频](/api/video/create/)返回的任务 ID 轮询本接口，直到 `status` 变为 `completed` 或 `failed`。任务完成后，`视频 返官链` 的 `-gl` 官链模型以及 `视频生成` 中 7 款 Seedance `-mc` 模型的响应在渠道返回官方地址时可能包含官方直链 `url`/`video_url`（后者不保证每次）；其余模型不保证，使用 [`/content`](/api/video/content/) 下载成片。
 
 | 项目 | 值 |
 | --- | --- |
@@ -70,7 +70,7 @@ curl -sS "https://25y.si/v1/videos/TASK_ID" \\
 
 ### 官链字段说明
 
-`url` 与 `video_url` 是官链模型在任务完成后返回在响应顶层的官方签名直链，属于渠道级扩展，不属于 OpenAI Video 协议标准字段。`视频 返官链` 的 8 个 `-gl` 官链模型在渠道返回官方地址时才会提供；`视频生成` 中的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 在渠道返回官方地址时也可能携带，但不保证每次；其余 `视频生成` 模型不保证：
+`url` 与 `video_url` 是官链模型在任务完成后返回在响应顶层的官方签名直链，属于渠道级扩展，不属于 OpenAI Video 协议标准字段。`视频 返官链` 的 8 个 `-gl` 官链模型在渠道返回官方地址时才会提供；`视频生成` 中 ID 以 `-mc` 结尾的 Seedance 模型（共 7 款，原有三款 + 新增四款）在渠道返回官方地址时也可能携带，但不保证每次；其余 `视频生成` 模型不保证：
 
 - 只有上述模型且渠道返回官方地址时才会出现；其他视频模型完成时可能没有任何 URL 字段，这是正常情况；
 - 两个字段通常指向同一条链接，代码应取非空的那个：`info.get("url") or info.get("video_url")`；

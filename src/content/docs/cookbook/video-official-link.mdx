@@ -28,7 +28,7 @@ sidebar:
 
 本文以 `happywan-ref-gl` 为例：它是当前在售的 `-gl` 官链视频模型，位于 `视频 返官链` 分组，模型说明标注 4–45 秒、支持参考图、按秒计费。当前 `视频 返官链` 分组已上架 8 个 `-gl` 模型：Seedance 2.0 三款（`doubao-seedance-2-0-ref-gl`、`doubao-seedance-2-0-fast-ref-gl`、`doubao-seedance-2-0-mini-ref-gl`）为 4–15 秒；`doubao-seedance-2-5-gl`、`doubao-seedance-2-6-flash-ref-gl` 与 `muse-video-2.0-gl` 为 4–30 秒；`happywan-ref-gl` 为 4–45 秒，以上均按秒计费并需显式传入整数 `seconds`。`doubao-seedance-2-6-flash-ref-call-gl` 为按次固定价并支持省略 `seconds`（传入时为 4–30 的整数）。它们均走 `/v1/videos` 流程，输入素材以及计费差异以对应模型页、模型说明和[模型定价数据](/api/models/pricing/)为准。模型 ID 不再包含分辨率，这 8 款 `-gl` 模型都只有单一分辨率，通过请求参数 `resolution`（或 `size` 别名）选择：可以显式传入对应档位，也可以省略（默认即唯一支持值）；其中 `doubao-seedance-2-6-flash-ref-gl` 为 480p，其余 7 款为 720p。
 
-另一个视频分组 `视频生成` 当前上架 12 款模型，也全部走 `/v1/videos`；其中 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 三款在渠道返回官方地址时也可能携带 `url` / `video_url`，属于**条件返回、不保证每次调用都有**，且它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中；`视频生成` 的其余模型不保证官方直链。完整清单、`seconds`、`resolution` 与 `size` 约束及计费差异见[视频任务指南](/guide/video-tasks/)。本文示例与脚本使用 `视频 返官链` 的 `happywan-ref-gl`。
+另一个视频分组 `视频生成` 当前上架 57 款模型，也全部走 `/v1/videos`；其中 ID 以 `-mc` 结尾的 Seedance 模型共 7 款（原有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，以及新增 `doubao-seedance-2-0-fast-mc`、`doubao-seedance-2-0-mini-mc`、`doubao-seedance-2-5-flash-mc`、`doubao-seedance-2-5-mc`）在渠道返回官方地址时也可能携带 `url` / `video_url`，属于**条件返回、不保证每次调用都有**，且它们按 `视频生成` 分组售卖，不在 `视频 返官链` 分组中；`视频生成` 的其余模型（包括其余新增合作伙伴模型与 2 款 Gemini Omni）不保证官方直链，该分组没有新增 `-gl` 模型。完整清单、`seconds`、`resolution` 与 `size` 约束及计费差异见[视频任务指南](/guide/video-tasks/)。本文示例与脚本使用 `视频 返官链` 的 `happywan-ref-gl`。
 
 可以用公开定价接口查看当前上架的 `-gl` 视频模型：
 
@@ -64,7 +64,7 @@ for item in pricing["data"]:
 可选字段（例如参考图、画幅等）取决于具体模型与渠道的支持情况，以模型页或模型说明为准。本文示例先把流程跑通，再按需要添加可选字段。
 
 :::caution[不要把响应当成一定含官链]
-`GET /v1/videos/{id}` 完成时，`视频 返官链` 分组的**`-gl` 官链模型**在渠道返回官方地址时，会在响应顶层返回 `url` 与 `video_url`；`视频生成` 分组的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 在渠道返回官方地址时也可能携带，但不保证每次。其余视频模型、非官链渠道或渠道未提供直链时，这两个字段可能不存在。代码必须把 `url` / `video_url` 当作可选字段，缺失时走 `/content` 兜底。
+`GET /v1/videos/{id}` 完成时，`视频 返官链` 分组的**`-gl` 官链模型**在渠道返回官方地址时，会在响应顶层返回 `url` 与 `video_url`；`视频生成` 分组中 7 款 Seedance `-mc` 模型在渠道返回官方地址时也可能携带，但不保证每次。其余视频模型、非官链渠道或渠道未提供直链时，这两个字段可能不存在。代码必须把 `url` / `video_url` 当作可选字段，缺失时走 `/content` 兜底。
 :::
 
 ## 第一步：提交任务（curl）
@@ -364,7 +364,7 @@ if __name__ == "__main__":
 ## 计费说明
 
 - `happywan-ref-gl` 按秒计费，`seconds` 既决定成片时长，也是计费用量；当前模型要求 `seconds` 为 4–45 的整数。当前 8 个 `-gl` 模型中，除 `doubao-seedance-2-6-flash-ref-call-gl` 按次固定价并支持省略 `seconds` 外，其余均按秒计费并需显式传入整数 `seconds`。
-- `视频生成` 分组的 12 款模型分别按秒或按次计费，其中三款 Seedance 模型即使返回官链也只是下载方式不同，生成任务仍按模型规则计费；具体约束见[视频任务指南](/guide/video-tasks/)。
+- `视频生成` 分组的 57 款模型按秒、按次或按次分档计费；其中 7 款 Seedance `-mc` 模型即使返回官链也只是下载方式不同，生成任务仍按模型规则计费；Gemini Omni 按秒数/分辨率分档按次计费，具体约束见[视频任务指南](/guide/video-tasks/)。
 - 具体单价、计费表达式与当前在售状态请查 [模型定价数据](/api/models/pricing/) 或[模型广场](https://25y.si/pricing)。**价格会变化，本文不写死任何金额，也不教你复现计费表达式**；所有费用以服务端账单与实际结算为准。
 - 任务提交成功即会进入计费流程；失败重试、重复提交都可能产生多次任务记录。请保存好任务 ID 与提交日志，便于对账。
 

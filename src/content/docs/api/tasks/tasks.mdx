@@ -286,7 +286,7 @@ print("已下载:", artifact["key"], artifact.get("mime_type") or "")
 | --- | --- | --- |
 | 提交入口 | 按请求体中的 `model` 路由到声明 `openai_video` 的任务插件。 | 按路径中的任务插件 key 提交，`model` 必须属于该插件。 |
 | 任务状态 | 小写：`queued`、`in_progress`、`completed`、`failed`。 | 大写：`SUBMITTED`、`QUEUED`、`IN_PROGRESS`、`SUCCESS`、`FAILURE`。 |
-| 结果获取 | 完成响应顶层可能带 `url`、`video_url`（`视频 返官链` 的 `-gl` 官链模型，以及 `视频生成` 中三款 Seedance `-mc` 模型在渠道返回官方地址时条件携带，不保证每次）；否则用 `/v1/videos/{id}/content` 下载。 | 查询接口不返回文件；成功后通过 `artifacts[].content_url` 下载，支持 Range。 |
+| 结果获取 | 完成响应顶层可能带 `url`、`video_url`（`视频 返官链` 的 `-gl` 官链模型，以及 `视频生成` 中 7 款 Seedance `-mc` 模型在渠道返回官方地址时条件携带，不保证每次）；否则用 `/v1/videos/{id}/content` 下载。 | 查询接口不返回文件；成功后通过 `artifacts[].content_url` 下载，支持 Range。 |
 | 适用场景 | OpenAI 兼容视频客户端、视频生成任务，尤其是需要读取官方直链的官链模型或 `视频生成` 中的视频模型。 | 专用协议未覆盖的插件任务、音频/图片/多文件产物，或需要显式产物列表与分段下载的场景。 |
 
 两条链路底层使用同一套任务记录与任务 ID：一个视频任务也可以用 `GET /v1/tasks/{task_id}` 查看大写状态；若该插件支持产物列表，还能通过产物接口获取 `content_url`。但它们的响应结构与状态命名不同，不要用同一套解析逻辑混用。

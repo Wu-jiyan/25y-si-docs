@@ -23,7 +23,7 @@ sidebar:
 3. 保存形如 `sk-...` 的 API Key。它只应放在环境变量或服务端密钥管理中，不要写进前端代码、提交到代码仓库或贴进公开日志。
 
 :::tip[聊天和视频建议分开建 Key]
-同一个模型通常只在部分分组上架。聊天模型大多在国模、GPT、Claude 等分组；视频模型分布在两个分组：`视频 返官链` 承载 8 个 `-gl` 官链模型，`视频生成` 承载 12 款视频模型。为不同任务各建一把 Key，排错和用量统计都会更清楚。
+同一个模型通常只在部分分组上架。聊天模型大多在国模、GPT、Claude 等分组；视频模型分布在两个分组：`视频 返官链` 承载 8 个 `-gl` 官链模型，`视频生成` 承载 57 款视频模型（原有 12 款 + 新增 43 款合作伙伴 + 2 款 Gemini Omni）。为不同任务各建一把 Key，排错和用量统计都会更清楚。
 :::
 
 ## 第 2 步：确认当前 Key 可用的模型
@@ -103,9 +103,9 @@ python quickstart.py
 
 ## 第 5 步：视频任务最小示例
 
-视频是异步任务：先 `POST /v1/videos` 创建任务拿到 `id`，再轮询 `GET /v1/videos/{id}`。对于 `视频 返官链` 分组中官链渠道的 `-gl` 模型，任务完成后响应顶层可能返回 `url` / `video_url`，这就是官方直链；`视频生成` 分组的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 在渠道返回官方地址时也可能携带，但不保证每次；其余视频模型不保证有这两个字段，缺失时统一改用 `/v1/videos/{id}/content` 下载。
+视频是异步任务：先 `POST /v1/videos` 创建任务拿到 `id`，再轮询 `GET /v1/videos/{id}`。对于 `视频 返官链` 分组中官链渠道的 `-gl` 模型，任务完成后响应顶层可能返回 `url` / `video_url`，这就是官方直链；`视频生成` 分组的 7 款 Seedance `-mc` 模型（原有三款 + 新增四款）在渠道返回官方地址时也可能携带，但不保证每次；其余视频模型不保证有这两个字段，缺失时统一改用 `/v1/videos/{id}/content` 下载。
 
-下面示例使用 `视频 返官链` 分组的 `happywan-ref-gl`（4–45 秒，按秒计费的官链模型），`seconds` 必须显式传 4–45 的整数。模型 ID 不再包含分辨率，`happywan-ref-gl` 只支持 `720p`，请求中通过 `resolution` 显式传入（省略时渠道默认也是 `720p`）。`视频 返官链` 的 8 个 `-gl` 模型与 `视频生成` 的 12 款模型完整清单、`seconds`、允许分辨率及计费差异见[视频任务指南](/guide/video-tasks/)中的模型一览。运行前把 `视频 返官链` 分组的 Key 放进 `SI_VIDEO_API_KEY`；它通常和上面聊天用的 Key 不是同一把。
+下面示例使用 `视频 返官链` 分组的 `happywan-ref-gl`（4–45 秒，按秒计费的官链模型），`seconds` 必须显式传 4–45 的整数。模型 ID 不再包含分辨率，`happywan-ref-gl` 只支持 `720p`，请求中通过 `resolution` 显式传入（省略时渠道默认也是 `720p`）。`视频 返官链` 的 8 个 `-gl` 模型与 `视频生成` 的 57 款模型完整清单、`seconds`、允许分辨率及计费差异见[视频任务指南](/guide/video-tasks/)中的模型一览。运行前把 `视频 返官链` 分组的 Key 放进 `SI_VIDEO_API_KEY`；它通常和上面聊天用的 Key 不是同一把。
 
 ```python title="video_demo.py · 提交、轮询并读取官链"
 import os
@@ -142,7 +142,7 @@ for _ in range(120):  # 约 20 分钟上限，可按实际耗时调整
     print(status, info.get("progress"))
 
     if status == "completed":
-        # 官链字段可选：视频 返官链 的 -gl 模型，以及视频生成 中三款 Seedance -mc 模型在渠道返回时可能携带。
+        # 官链字段可选：视频 返官链 的 -gl 模型，以及视频生成 中 7 款 Seedance -mc 模型在渠道返回时可能携带。
         # 其他视频模型不保证；缺失时改用 /v1/videos/{id}/content。
         direct_url = info.get("url") or info.get("video_url")
         if direct_url:
@@ -183,7 +183,7 @@ curl -sS https://25y.si/v1/videos \
 
 - `doubao-seedance-2-6-flash-ts` 为 4–30 秒的按秒模型，只支持 `720p`；`seconds` 必须显式传入范围内的整数（此处为 `5`），`resolution` 可显式传 `720p` 或省略（默认即 `720p`）。
 - 按次固定价模型如 `kling-4.0-flash-kk`（720p、固定 5 秒）可以省略 `seconds`，若传入必须为 `5`；`viduq4-ts`、`wan3.0-video-jr`、`grok-imagine-video-1.5-ts` 同样可省略 `seconds`，传入时须在规定范围内。
-- 只有单一分辨率的模型都可省略 `resolution`（默认即唯一支持值）或显式传入支持值；按分辨率分档的三款 Seedance 模型 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 必须显式传 `resolution` 或 `size`，缺失或不支持会返回 400。其余参数与计费规则见[视频任务指南](/guide/video-tasks/)。
+- 只有单一分辨率的模型都可省略 `resolution`（默认即唯一支持值）或显式传入支持值；按分辨率分档的 17 款模型（原有三款 Seedance `-mc` + 新增 14 款）必须显式传 `resolution` 或 `size`，缺失或不支持会返回 400。`视频生成` 中 43 款新增合作伙伴模型的离散秒数、按次规则，以及 2 款 Gemini Omni 的参数/分档计费规则见[视频任务指南](/guide/video-tasks/)。
 
 完整字段、下载与兜底写法见[官链视频完整示例](/cookbook/video-official-link/)；视频接口的通用流程见[视频任务指南](/guide/video-tasks/)与[官链视频指南](/guide/official-video-link/)。
 

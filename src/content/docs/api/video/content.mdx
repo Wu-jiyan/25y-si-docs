@@ -79,13 +79,13 @@ X-Content-Type-Options: nosniff
 | 对比项 | `GET /v1/videos/{task_id}/content`（本接口） | 官方直链 `url`/`video_url` |
 | --- | --- | --- |
 | 谁提供与托管 | 二五云SI 网关向渠道取流后转发 | 渠道返回的官方签名地址，由渠道存储直接提供 |
-| 适用模型 | 所有支持 `/v1/videos` 的插件视频模型（任务完成且产物未过期） | `视频 返官链` 的 `-gl` 官链模型且渠道返回时；`视频生成` 中 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 仅条件返回 |
+| 适用模型 | 所有支持 `/v1/videos` 的插件视频模型（任务完成且产物未过期） | `视频 返官链` 的 `-gl` 官链模型且渠道返回时；`视频生成` 中 7 款 Seedance `-mc` 模型仅条件返回 |
 | 鉴权 | 本站 Bearer API Key | 渠道签名，不需要本站 Key |
 | 是否经过本站 | 是，消耗本站带宽与代理资源 | 否，客户端直连渠道域名 |
 | 字段是否必然存在 | 接口固定存在（任务完成后） | 可选扩展字段，不保证返回 |
 | 失效后的处理 | 渠道产物过期/清理后返回 `410`/`404`，需重新生成 | 过期后改用本接口兜底；两者都失效则需重新生成 |
 
-`视频 返官链` 分组已上架的 8 个 `-gl` 官链模型（完整名单与 `seconds` 范围见[官链视频说明](/guide/official-video-link/)）优先使用 `-gl` 渠道在完成响应顶层返回的 `url`/`video_url` 直链下载，失败或缺失时用本接口兜底；`视频生成` 分组中的 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 仅在渠道返回官方地址时可能携带 `url`/`video_url`，不保证每次，有官链时同样可优先直连下载，缺失或失败时用本接口兜底；其余 `视频生成` 模型不保证官方直链，可直接使用本接口。调用 `-gl` 模型需要分组为 `视频 返官链` 的 Key，调用 `视频生成` 的模型需要分组为 `视频生成` 的 Key（或 Auto 列表包含对应分组），完整模型清单、`seconds`、`resolution`/`size` 约束与计费差异见[视频任务指南](/guide/video-tasks/)与[官链视频说明](/guide/official-video-link/)。
+`视频 返官链` 分组已上架的 8 个 `-gl` 官链模型（完整名单与 `seconds` 范围见[官链视频说明](/guide/official-video-link/)）优先使用 `-gl` 渠道在完成响应顶层返回的 `url`/`video_url` 直链下载，失败或缺失时用本接口兜底；`视频生成` 分组中 ID 以 `-mc` 结尾的 Seedance 模型（共 7 款，原有三款 + 新增四款，名单见[视频任务指南](/guide/video-tasks/)）仅在渠道返回官方地址时可能携带 `url`/`video_url`，不保证每次，有官链时同样可优先直连下载，缺失或失败时用本接口兜底；其余 `视频生成` 模型不保证官方直链，可直接使用本接口。调用 `-gl` 模型需要分组为 `视频 返官链` 的 Key，调用 `视频生成` 的模型需要分组为 `视频生成` 的 Key（或 Auto 列表包含对应分组），完整模型清单、`seconds`、`resolution`/`size` 约束与计费差异见[视频任务指南](/guide/video-tasks/)与[官链视频说明](/guide/official-video-link/)。
 
 ## 示例
 
