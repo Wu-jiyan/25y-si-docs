@@ -27,7 +27,7 @@ sidebar:
 - **`视频 返官链`**：专用的官链视频分组（`group_ratio` 为 `1`，badge 为 `按秒/按条`），承载上述 8 个 `-gl` 模型，需要一把分组为 `视频 返官链` 的 Key，或 `auto` 列表包含 `视频 返官链` 的 Key。
 - **`视频生成`**：多渠道视频生成分组（`group_ratio` 为 `1`，无 badge，`usable_group` 说明为「多渠道视频生成模型分组」），承载 **57 款视频模型**（原有 12 款 + 43 款新增合作伙伴视频模型 + 2 款 Gemini Omni 模型），需要一把分组为 `视频生成` 的 Key，或 `auto` 列表包含 `视频生成` 的 Key。`auto` 不会自动覆盖所有分组，以 Key 的 Auto 列表为准。
 
-分辨率统一由请求参数 `resolution` 选择（`size` 可作宽高别名），不要从模型 ID 推断。只有单一分辨率的模型可以省略 `resolution`（渠道默认即该唯一支持值），也可以显式传入该值；按分辨率分档的 17 款模型（原有三款 Seedance `-mc` + 新增 14 款）仍必须显式传 `resolution` 或 `size`。
+分辨率统一由请求参数 `resolution` 选择（`size` 可作宽高别名），不要从模型 ID 推断。只有单一分辨率的模型可以省略 `resolution`（渠道默认即该唯一支持值），也可以显式传入该值；需显式传分辨率的 17 款模型（原有三款 Seedance `-mc` + 新增 14 款）仍必须显式传 `resolution` 或 `size`。
 
 `视频生成` 的全部 57 款模型见下文[「视频生成」分组模型一览](#视频生成分组模型一览)。其中 `视频生成` 中 ID 以 `-mc` 结尾的 Seedance 模型（原有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，以及新增的 `doubao-seedance-2-0-fast-mc`、`doubao-seedance-2-0-mini-mc`、`doubao-seedance-2-5-flash-mc`、`doubao-seedance-2-5-mc`，共 7 款）在渠道返回官方地址时也可能在完成响应顶层携带 `url` / `video_url`，但不保证每次调用都有；其余模型（包括其余新增合作伙伴模型与 2 款 Omni）不保证官方直链，`视频生成` 没有新增 `-gl` 模型。它们都按 `视频生成` 分组售卖，而不在 `视频 返官链` 分组中。详见[官链视频说明](/guide/official-video-link/)。
 
@@ -89,7 +89,7 @@ curl -sS https://25y.si/v1/videos \\
 | `model` | string | 必填。当前 Key 分组中可用的视频模型，以[模型列表](/api/models/list-models/)与[定价页](/api/models/pricing/)为准。 |
 | `prompt` | string | 通常必填。视频提示词；内容与长度限制由模型决定。 |
 | `seconds` | number | 成片时长（秒）。`视频 返官链` 的 8 个 `-gl` 模型中：Seedance 2.0 三款（`doubao-seedance-2-0-ref-gl`、`doubao-seedance-2-0-fast-ref-gl`、`doubao-seedance-2-0-mini-ref-gl`）为 4–15 的整数；`doubao-seedance-2-5-gl`、`doubao-seedance-2-6-flash-ref-gl` 与 `muse-video-2.0-gl` 为 4–30 的整数；`happywan-ref-gl` 为 4–45 的整数；按次固定价模型 `doubao-seedance-2-6-flash-ref-call-gl` 支持省略 `seconds`（传入时按插件为 4–30 的整数）。`视频生成` 的 57 款模型见下文模型一览：按秒模型均需显式传入范围内整数（部分模型只接受离散列表，如 `grok-imagine-video-1.5-pro-fb` 为 3、5、6、8、10、12、15 秒，`wan3.0-video-hx`/`wan3.0-video-ts` 为 5、10、15 秒）；按次固定价模型可省略 `seconds`（由渠道使用默认时长），传入时须在允许范围或列表内（`kling-4.0-flash-kk` 仅支持 `5`）；Gemini Omni 生成/续写的 `seconds` 必须显式传入各自支持的秒数。上述按秒模型缺失、传小数或越界会在提交阶段返回 400。其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由渠道决定，具体以模型说明为准。部分插件接受 `duration` 作为别名，但统一推荐使用 `seconds`，不要同时依赖两者。 |
-| `size`、`aspect_ratio`、`resolution` | string | 画幅或分辨率。分辨率由请求参数 `resolution` 选择，`size` 可作宽高别名（形如 `720x1280`，按长边归入档位）。只有单一分辨率的模型可以省略 `resolution`（默认即唯一支持值），也可以显式传入该值。按分辨率分档的 17 款模型（原有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，加上新增表中标注“需显式分辨率”的 14 款）必须显式传 `resolution` 或 `size`，缺失或不支持会返回 400 类校验错误；两者同时传入时必须归一到同一档位。其余模型做可选校验并透传，允许值见本页各模型表（包含 480p、720p、768p、1080p、4k 等）；`minimax-h3-wb` 支持 768p，建议直接传 `resolution: "768p"`。 |
+| `size`、`aspect_ratio`、`resolution` | string | 画幅或分辨率。分辨率由请求参数 `resolution` 选择，`size` 可作宽高别名（形如 `720x1280`，按长边归入档位）。只有单一分辨率的模型可以省略 `resolution`（默认即唯一支持值），也可以显式传入该值。需显式传分辨率的 17 款模型（原有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，加上新增表中标注“需显式分辨率”的 14 款）必须显式传 `resolution` 或 `size`，缺失或不支持会返回 400 类校验错误；两者同时传入时必须归一到同一档位。其余模型做可选校验并透传，允许值见本页各模型表（包含 480p、720p、768p、1080p、4k 等）；其中 `minimax-h3-wb`、`doubao-seedance-2-5-flash-ts`、`doubao-seedance-2-0-mini-sx` 各允许分辨率同价（仍需传分辨率校验），`minimax-h3-wb` 支持 768p，建议直接传 `resolution: "768p"`。 |
 | `image`、`input_reference`、`images` | 视模型而定 | 图生视频 / 首帧 / 参考图。字段名、是 URL 还是上传文件、可接收数量均由模型与插件决定；部分模型支持 multipart 的 `input_reference` 文件字段。 |
 | 其他字段 | 视模型而定 | 例如 `seed`、`metadata`、`watermark`、`generate_audio`、`mode` 等模型特有参数，只在对应模型/渠道生效；未支持的字段可能被忽略或被渠道拒绝。 |
 
@@ -101,7 +101,7 @@ curl -sS https://25y.si/v1/videos \\
 
 `视频生成` 分组当前上架 **57 款模型**（原有 12 款 + 43 款新增合作伙伴视频模型 + 2 款 Gemini Omni 模型），均走 `/v1/videos`（`openai-video`），全部按模型说明与实时定价计费。以下各表按当前 `/api/pricing` 整理，价格均为人民币展示价、只作参考，可能随时调整；实际以[模型广场](https://25y.si/pricing)、实时 `/api/pricing` 与账单为准。
 
-模型 ID 不再表达分辨率。所有模型都通过请求参数 `resolution` 选择（`size` 可作宽高别名），各表列出允许值。单一分辨率模型可以省略 `resolution`（默认即唯一支持值），也可以显式传入该值；按分辨率分档的 17 款模型（原有三款 Seedance `-mc` + 新增表中标注“需显式分辨率”的 14 款）必须显式传 `resolution` 或 `size`。
+模型 ID 不再表达分辨率。所有模型都通过请求参数 `resolution` 选择（`size` 可作宽高别名），各表列出允许值。单一分辨率模型可以省略 `resolution`（默认即唯一支持值），也可以显式传入该值；需显式传分辨率的 17 款模型（原有三款 Seedance `-mc` + 新增表中标注“需显式分辨率”的 14 款）必须显式传 `resolution` 或 `size`。
 
 ### 现有 12 款
 
@@ -124,7 +124,7 @@ curl -sS https://25y.si/v1/videos \\
 
 ### 新增合作伙伴模型（43 款）
 
-以下 43 款为新增合作伙伴视频模型，均位于 `视频生成` 分组、走 `/v1/videos`；模型 ID 不再包含分辨率，允许分辨率通过请求 `resolution` 选择。计费列中的“按秒（需显式分辨率）”表示该模型必须显式传 `resolution` 或 `size`；其余按秒模型按允许值校验/透传。按次固定价模型可省略 `seconds`（由渠道使用默认时长）或传入允许范围/列表中的值。新增合作伙伴模型中，20 款有官方参考价，其余 23 款无官方参考价；价格、官方参考价均以实时 `/api/pricing`、模型页与账单为准。
+以下 43 款为新增合作伙伴视频模型，均位于 `视频生成` 分组、走 `/v1/videos`；模型 ID 不再包含分辨率，允许分辨率通过请求 `resolution` 选择。计费列中的“按秒（需显式分辨率）”表示该模型必须显式传 `resolution` 或 `size`；其余按秒模型按允许值校验/透传。按次固定价模型可省略 `seconds`（由渠道使用默认时长）或传入允许范围/列表中的值。新增合作伙伴模型中，18 款有官方参考价，其余 25 款无官方参考价；2 款 Gemini Omni 均无官方参考价。价格、官方参考价均以实时 `/api/pricing`、模型页与账单为准。
 
 表中“图 N”表示最多 N 张参考图，“视频 N”“音频 N”同理；比例、输入素材上限等以模型说明与实时模型页为准。
 
@@ -133,7 +133,7 @@ curl -sS https://25y.si/v1/videos \\
 | `grok-imagine-video-1.5-pro-fb` | Grok Imagine 1.5 Pro | 480p / 720p | 3、5、6、8、10、12、15 | 按秒（需显式分辨率） | 图 5、首尾帧；比例 9:16、16:9、1:1、4:3、3:4、3:2、2:3 |
 | `minimax-h3-lz2` | 海螺 3 | 768p | 4–15（可省略） | 按次：0.85 元/次 | 图 9、音频 3；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
 | `minimax-h3-ts` | MiniMax Hailuo 3 | 480p | 5–15 | 按秒 | 图 9、音频 3（必须带图）；比例 9:16、1:1、3:4、4:3、16:9、2:3、3:2、21:9 |
-| `minimax-h3-wb` | MiniMax Hailuo 3 | 480p / 768p | 5–15 | 按秒（需显式分辨率） | 图 9、音频 3（必须带图）；比例 9:16、1:1、2:3、3:2、3:4、4:3、16:9、21:9 |
+| `minimax-h3-wb` | MiniMax Hailuo 3 | 480p / 768p | 5–15 | 按秒（需显式分辨率；各档同价） | 图 9、音频 3（必须带图）；比例 9:16、1:1、2:3、3:2、3:4、4:3、16:9、21:9 |
 | `minimax-h3-yb` | 海螺 3 | 768p | 4–15（可省略） | 按次：1.9 元/次 | 图 9、视频 3、音频 3；比例 9:16、16:9 |
 | `happywan-mc` | HappyWan | 480p / 720p / 1080p | 4–45 | 按秒（需显式分辨率） | 图 50；比例 16:9、9:16 |
 | `happywan-sy` | HappyWan | 720p | 7–15（可省略） | 按次：3.75 元/次 | 图 50、音频 10；比例 16:9、9:16、4:3、3:4、1:1、21:9 |
@@ -153,7 +153,7 @@ curl -sS https://25y.si/v1/videos \\
 | `doubao-seedance-2-0-fast-ts` | Seedance 2.0 Fast | 480p / 720p | 5–15 | 按秒（需显式分辨率） | 图 9、音频 3；比例 16:9、9:16 |
 | `doubao-seedance-2-0-jr` | Seedance 2.0 | 720p | 4–15（可省略） | 按次：6.25 元/次 | 图 9、视频 3、音频 3；比例 9:16、21:9、16:9、4:3、1:1、3:4 |
 | `doubao-seedance-2-0-mini-mc` | Seedance 2.0 Mini | 720p | 5–15 | 按秒 | 图 9、视频 3、音频 3；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
-| `doubao-seedance-2-0-mini-sx` | Seedance 2.0 Mini | 480p / 720p | 4–15 | 按秒（需显式分辨率） | 图 9、视频 3、音频 3；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
+| `doubao-seedance-2-0-mini-sx` | Seedance 2.0 Mini | 480p / 720p | 4–15 | 按秒（需显式分辨率；各档同价） | 图 9、视频 3、音频 3；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
 | `doubao-seedance-2-0-mini-yb4` | Seedance 2.0 Mini | 720p | 4–15（可省略） | 按次：1.9 元/次 | 图 9、音频 3；比例 16:9、9:16、1:1 |
 | `doubao-seedance-2-0-sx` | Seedance 2.0 | 480p / 720p / 1080p | 4–15 | 按秒（需显式分辨率） | 图 9、视频 3、音频 3；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
 | `doubao-seedance-2-0-ts` | Seedance 2.0 | 720p | 9–15（可省略） | 按次：4.4 元/次 | 图 9、音频 3；比例 16:9、9:16 |
@@ -161,7 +161,7 @@ curl -sS https://25y.si/v1/videos \\
 | `doubao-seedance-2-5-flash-jr` | Seedance 2.5 Flash | 720p | 5–30 | 按秒 | 图 10、音频 5；比例 16:9、9:16 |
 | `doubao-seedance-2-5-flash-mc` | Seedance 2.5 Flash | 480p | 5–30 | 按秒 | 图 10、视频 5、音频 5；比例 16:9、9:16、1:1、4:3、3:4 |
 | `doubao-seedance-2-5-flash-sx` | Seedance 2.5 Flash | 480p / 720p | 4–30 | 按秒（需显式分辨率） | 图 10、视频 5、音频 5；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
-| `doubao-seedance-2-5-flash-ts` | Seedance 2.5 Flash | 480p / 720p | 4–30 | 按秒（需显式分辨率） | 图 10、音频 5；比例 16:9、9:16 |
+| `doubao-seedance-2-5-flash-ts` | Seedance 2.5 Flash | 480p / 720p | 4–30 | 按秒（需显式分辨率；各档同价） | 图 10、音频 5；比例 16:9、9:16 |
 | `doubao-seedance-2-5-kk2` | Seedance 2.5 | 720p | 5–30（可省略） | 按次：6.25 元/次 | 图 30、视频 10、音频 10；比例 16:9、9:16、1:1、3:4、4:3、21:9 |
 | `doubao-seedance-2-5-mc` | Seedance 2.5 满血版 | 480p / 720p | 4–30 | 按秒（需显式分辨率） | 图 30、视频 5、音频 10；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
 | `doubao-seedance-2-5-mt` | Seedance 2.5 | 480p / 720p / 1080p | 4–30（整数秒） | 按秒（需显式分辨率） | 图 30、音频 10；比例 16:9、9:16、1:1、4:3、3:4、21:9 |
@@ -173,6 +173,8 @@ curl -sS https://25y.si/v1/videos \\
 | `wan3.0-video-hx` | Wan 3.0 | 720p | 5、10、15 | 按秒 | 图 10；比例 9:16、16:9 |
 | `wan3.0-video-ts` | Wan 3.0 | 480p / 720p | 5、10、15 | 按秒（需显式分辨率） | 图 10、音频 5；比例 9:16、16:9 |
 | `wan3.0-video-yb3` | Wan 3.0 | 720p | 3–15（可省略） | 按次：1.9 元/次 | 图 10、音频 4；比例 16:9、9:16、1:1 |
+
+其中 `minimax-h3-wb`、`doubao-seedance-2-5-flash-ts`、`doubao-seedance-2-0-mini-sx` 的所有允许分辨率按同一每秒单价计费，但仍需显式传入 `resolution` 或 `size` 并按允许档位校验。
 
 ### Gemini Omni Flash 1.2 系列（2 款）
 
@@ -238,7 +240,7 @@ curl -sS https://25y.si/v1/videos \
 - **按秒模型**：`seconds` 必须显式传入，且为模型允许范围内的整数或离散列表中的值；缺失、传小数或越界会在提交阶段返回 400，不会创建任务。部分模型只接受离散秒数：`grok-imagine-video-1.5-pro-fb` 为 3、5、6、8、10、12、15；`wan3.0-video-hx`、`wan3.0-video-ts` 为 5、10、15；`doubao-seedance-2-5-mt` 为 4–30 的整数。其余按秒模型的范围见各表。
 - **按次固定价模型**：按每次任务请求的固定价计费，价格不随时长变化。`seconds` 可以省略（由渠道使用默认时长），也可以传入允许范围或列表中的值；`kling-4.0-flash-kk` 固定 5 秒，若传入 `seconds` 必须为 `5`；其余按次模型的可省略范围见各表。
 - **单一分辨率模型**：只列出一个分辨率档位的模型可以省略 `resolution`，也可以显式传入该档位；省略时由渠道使用默认值，价格不变。
-- **按分辨率分档的 17 款模型**（原有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，以及新增表中标注“需显式分辨率”的 14 款）：提交时必须显式传入 `resolution`，或传入 `size`（宽高，形如 `720x1280`，按长边归入分辨率档位），二选一；缺失或不支持的分辨率会在提交阶段返回 400 类校验错误。两者同时传入时，必须归一到同一档位。新增的 `minimax-h3-wb` 支持 480p/768p，建议直接传 `resolution: "768p"`。
+- **需显式传分辨率的 17 款模型**（原有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，以及新增表中标注“需显式分辨率”的 14 款）：提交时必须显式传入 `resolution`，或传入 `size`（宽高，形如 `720x1280`，按长边归入分辨率档位），二选一；缺失或不支持的分辨率会在提交阶段返回 400 类校验错误。两者同时传入时，必须归一到同一档位。其中 `minimax-h3-wb`、`doubao-seedance-2-5-flash-ts`、`doubao-seedance-2-0-mini-sx` 的所有允许分辨率按同一每秒单价计费，其余 14 款按分辨率档位分档计价；`minimax-h3-wb` 支持 480p/768p，建议直接传 `resolution: "768p"`。
 - **其余按秒模型**：`resolution`、`size` 等字段按渠道可选校验并透传，价格不随分辨率档位变化，单价只由实际秒数决定。全部模型的可选分辨率见各表，`480p`、`720p`、`768p`、`1080p`、`4k` 等档位都通过 `resolution` 选择。
 - **Gemini Omni 系列**：生成与续写均按每次任务的秒数/分辨率分档计费，不是按秒线性计价；`seconds`、`aspect_ratio`、`resolution` 是请求参数，详见上文 Omni 小节。
 
@@ -327,7 +329,7 @@ curl -L --fail -o output.mp4 \\
 
 ### 计费方式
 
-视频模型按**秒**或按**次**计费，具体采用哪种模式、单价与可用分组以[模型定价数据](/api/models/pricing/)和模型页为准，本页不写死价格。通常流程是：提交任务时按预估用量预扣，任务完成后按实际结果结算差额，任务失败或超时按规则退款；以服务端账单与实际结算为准。`视频生成` 分组 57 款模型中，按秒模型按实际秒数计费，按分辨率分档的模型还按 `resolution`/`size` 档位计费；按次固定价模型按每次固定价计费，价格不随时长变化；Gemini Omni 生成/续写按每次任务的秒数与分辨率（生成）分档按次计费，不是按秒线性计价。各模型的 `seconds`、`resolution`、`size` 约束见上文模型一览。
+视频模型按**秒**或按**次**计费，具体采用哪种模式、单价与可用分组以[模型定价数据](/api/models/pricing/)和模型页为准，本页不写死价格。通常流程是：提交任务时按预估用量预扣，任务完成后按实际结果结算差额，任务失败或超时按规则退款；以服务端账单与实际结算为准。`视频生成` 分组 57 款模型中，按秒模型按实际秒数计费，其中 17 款需显式传分辨率的模型里 14 款按 `resolution`/`size` 档位分档计价，`minimax-h3-wb`、`doubao-seedance-2-5-flash-ts`、`doubao-seedance-2-0-mini-sx` 三款各档同价（仍需传分辨率校验）；按次固定价模型按每次固定价计费，价格不随时长变化；Gemini Omni 生成/续写按每次任务的秒数与分辨率（生成）分档按次计费，不是按秒线性计价。各模型的 `seconds`、`resolution`、`size` 约束见上文模型一览。
 
 `seconds` 等决定成片时长的参数往往同时决定计费用量。提交前请确认时长与参数，因为重复提交、提前重试或生成多条任务都会各自产生任务记录与费用。下载官链直链本身不经过本站，也不属于生成计费步骤；计费针对模型生成任务。
 

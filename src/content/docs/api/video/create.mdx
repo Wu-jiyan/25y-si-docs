@@ -35,12 +35,12 @@ Key 需要属于已开放目标视频模型的账号分组。当前有两个视�
 
 `视频生成` 分组已上架 57 款模型：原有 12 款、新增 43 款合作伙伴视频模型与 2 款 Gemini Omni Flash 1.2 模型（生成/续写）。它们同样走 `/v1/videos`，但时长、分辨率、输入素材与按秒/按次计费差异较大，完整清单、允许分辨率与参数规则见[视频任务指南](/guide/video-tasks/)中的模型一览，本页不再逐一罗列。其中 ID 以 `-mc` 结尾的 Seedance 模型共 7 款（原有 `doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc`，以及新增 `doubao-seedance-2-0-fast-mc`、`doubao-seedance-2-0-mini-mc`、`doubao-seedance-2-5-flash-mc`、`doubao-seedance-2-5-mc`）仅在渠道返回官方地址时可能条件携带 `url` / `video_url`，不保证每次；其余模型（包括其余新增合作伙伴模型与 2 款 Omni）不保证官方直链，`视频生成` 没有新增 `-gl` 模型。Gemini Omni 生成/续写为文生视频、按次分档计费，`seconds`、`aspect_ratio`、`resolution`（生成可选 `up720p`）与续写的 `source_task_id` 规则详见[视频任务指南](/guide/video-tasks/)。实际分组与可见性以 `/api/pricing`、模型页与 `/v1/models` 实时为准。
 
-模型 ID 不再包含分辨率，所有视频模型的分辨率都由请求参数 `resolution` 选择（`size` 可作宽高别名，形如 `720x1280`，按长边归入档位）。只有单一分辨率的模型可以省略 `resolution`（渠道默认即唯一支持值），也可以显式传入支持值；按分辨率分档的 17 款模型（`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 三款原有模型，加上新增 43 款中标注“需显式分辨率”的 14 款）必须显式传 `resolution` 或 `size`；新增的 `minimax-h3-wb` 支持 480p/768p，建议直接传 `resolution: "768p"`。Gemini Omni 生成模型的 `resolution` 可选 `720p`（默认）或 `up720p`，续写仅支持 `720p`。各模型的允许值见[视频任务指南](/guide/video-tasks/)中的模型一览。
+模型 ID 不再包含分辨率，所有视频模型的分辨率都由请求参数 `resolution` 选择（`size` 可作宽高别名，形如 `720x1280`，按长边归入档位）。只有单一分辨率的模型可以省略 `resolution`（渠道默认即唯一支持值），也可以显式传入支持值；需显式传分辨率的 17 款模型（`doubao-seedance-2-6-flash-mc`、`doubao-seedance-2-6-mc`、`doubao-seedance-2-0-mc` 三款原有模型，加上新增 43 款中标注“需显式分辨率”的 14 款）必须显式传 `resolution` 或 `size`；其中 `minimax-h3-wb`、`doubao-seedance-2-5-flash-ts`、`doubao-seedance-2-0-mini-sx` 所有允许分辨率同价（仍需传分辨率校验），`minimax-h3-wb` 支持 480p/768p，建议直接传 `resolution: "768p"`。Gemini Omni 生成模型的 `resolution` 可选 `720p`（默认）或 `up720p`，续写仅支持 `720p`。各模型的允许值见[视频任务指南](/guide/video-tasks/)中的模型一览。
 
 `/v1/videos` 的请求结构来自网关的视频任务插件，而不是所有模型共享一张固定参数表。不同模型/插件在以下几类字段上差异最大：
 
 - **时长**：`seconds` 是否必填、取值范围、是否必须为整数，各模型不同；`视频生成` 中按秒模型必须显式传入范围内整数或离散列表值，按次模型可省略或传入允许范围/列表；部分模型只接受离散秒数（如 `grok-imagine-video-1.5-pro-fb`、`wan3.0-video-hx`）；Gemini Omni 生成/续写必须显式传支持的秒数；
-- **画幅/分辨率**：分辨率由 `resolution` 选择（`size` 可作宽高别名），模型 ID 不含分辨率；单分辨率模型可省略 `resolution` 或显式传入支持值；按分辨率分档的 17 款模型（原有 3 款 + 新增 14 款）必须显式传 `resolution` 或 `size`；Gemini Omni 生成可选 `720p`/`up720p`，续写仅 `720p`；
+- **画幅/分辨率**：分辨率由 `resolution` 选择（`size` 可作宽高别名），模型 ID 不含分辨率；单分辨率模型可省略 `resolution` 或显式传入支持值；需显式传分辨率的 17 款模型（原有 3 款 + 新增 14 款，其中 3 款各档同价、14 款分档计价）必须显式传 `resolution` 或 `size`；Gemini Omni 生成可选 `720p`/`up720p`，续写仅 `720p`；
 - **参考图/首帧**：用 `image`、`input_reference`、`images` 还是其他字段，传 URL 还是上传文件；
 - **模型特有参数**：例如 `metadata`、`seed`、`watermark`、`generate_audio`、`mode` 等，只在部分模型上生效。
 
@@ -55,9 +55,9 @@ Key 需要属于已开放目标视频模型的账号分组。当前有两个视�
 | `model` | string | 是 | 视频模型 ID，例如 `happywan-ref-gl`；须为当前分组已开放且走 `/v1/videos` 的模型。 |
 | `prompt` | string | 通常必填 | 视频内容提示词。多数视频模型要求非空；长度、语言与是否支持负面提示由模型决定。 |
 | `seconds` | number | 视模型而定 | 成片时长（秒）。`视频 返官链` 的官链模型：Seedance 2.0 三款（`doubao-seedance-2-0-ref-gl`、`doubao-seedance-2-0-fast-ref-gl`、`doubao-seedance-2-0-mini-ref-gl`）为 4–15 的整数；`doubao-seedance-2-5-gl`、`doubao-seedance-2-6-flash-ref-gl`、`muse-video-2.0-gl` 为 4–30 的整数；`happywan-ref-gl` 为 4–45 的整数；按次固定价模型 `doubao-seedance-2-6-flash-ref-call-gl` 支持省略 `seconds`（传入时按插件为 4–30 的整数）。`视频生成` 的 57 款模型见[视频任务指南](/guide/video-tasks/)中的模型一览：按秒模型必须显式传入允许范围内的整数或离散列表值（如 `grok-imagine-video-1.5-pro-fb` 为 3、5、6、8、10、12、15；`wan3.0-video-hx`/`wan3.0-video-ts` 为 5、10、15；`doubao-seedance-2-5-mt` 为 4–30 的整数）；按次固定价模型可省略 `seconds`（由渠道使用默认时长），传入时须在允许范围/列表内（`kling-4.0-flash-kk` 仅支持 `5`）；Gemini Omni 生成与续写必须显式传入各自支持的秒数（生成 4/6/8/10/12/15，续写 4/6/8/10）。上述按秒模型缺失、传小数或越界会在提交阶段返回 400。其他模型可能只接受 4/6/8 等固定值、给出其他范围，或允许省略并由渠道决定，具体以模型说明为准。部分插件接受 `duration` 作为别名，但统一推荐使用 `seconds`，不要同时依赖两者。 |
-| `size` | string | 视模型而定 | 输出尺寸/画幅，可作为 `resolution` 的宽高别名。按分辨率分档的 17 款模型可用 `size`（宽高，形如 `720x1280`，按长边归入分辨率档位）代替 `resolution`，但必须与 `resolution` 二选一；两者同时传入时须归一到同一档位；其中 `minimax-h3-wb` 支持 480p/768p，建议直接传 `resolution: "768p"`。其余模型仅部分支持，可用取值以模型说明为准。 |
+| `size` | string | 视模型而定 | 输出尺寸/画幅，可作为 `resolution` 的宽高别名。需显式传分辨率的 17 款模型可用 `size`（宽高，形如 `720x1280`，按长边归入分辨率档位）代替 `resolution`，但必须与 `resolution` 二选一；两者同时传入时须归一到同一档位；其中 `minimax-h3-wb` 支持 480p/768p，建议直接传 `resolution: "768p"`。其余模型仅部分支持，可用取值以模型说明为准。 |
 | `aspect_ratio` | string | 否 | 宽高比，例如 `16:9`、`9:16`。Gemini Omni 生成/续写接受 `16:9`（默认）、`9:16` 或 `portrait`；其他模型仅部分支持，且不一定与 `size` 同时生效。 |
-| `resolution` | string | 视模型而定 | 输出分辨率档位（如 `480p`、`720p`、`768p`、`1080p`、`4k` 等）。模型 ID 不再表达分辨率，调用时由本字段选择；只有单一分辨率的模型可省略（渠道默认即唯一支持值），也可显式传入该值，不支持的档位会在提交阶段返回 400 类校验错误。`视频 返官链` 的 8 个 `-gl` 模型与 `视频生成` 各模型的允许档位见[视频任务指南](/guide/video-tasks/)；按分辨率分档的 17 款模型（原有 3 款 + 新增 14 款）必须显式传 `resolution` 或 `size`。Gemini Omni 生成模型默认 `720p`（原生），可选 `up720p`（360p 生成后放大）；续写模型只支持 `720p`。 |
+| `resolution` | string | 视模型而定 | 输出分辨率档位（如 `480p`、`720p`、`768p`、`1080p`、`4k` 等）。模型 ID 不再表达分辨率，调用时由本字段选择；只有单一分辨率的模型可省略（渠道默认即唯一支持值），也可显式传入该值，不支持的档位会在提交阶段返回 400 类校验错误。`视频 返官链` 的 8 个 `-gl` 模型与 `视频生成` 各模型的允许档位见[视频任务指南](/guide/video-tasks/)；需显式传分辨率的 17 款模型（原有 3 款 + 新增 14 款）必须显式传 `resolution` 或 `size`。Gemini Omni 生成模型默认 `720p`（原生），可选 `up720p`（360p 生成后放大）；续写模型只支持 `720p`。 |
 | `n` | integer | 否 | 生成数量；Gemini Omni 生成模型 `n` 必须为 `1`，其他模型若不支持 `n` 或要求固定值，以模型说明为准。 |
 | `source_task_id` / `continuation_of_task_id` | string | 仅 Omni 续写必填 | `gemini-omni-flash-1.2-extend` 必填，传入当前 Key 所属同一渠道下已完成的本站 `gemini-omni-flash-1.2` 生成任务 ID（`continuation_of_task_id` 为别名）。当前只支持文本 + 源任务，不接受参考图、参考视频等字段。 |
 | `image` | string 或对象 | 否 | 参考图/首帧图片。部分模型接受图片 URL，部分接受 Data URL 或 Base64，具体字段类型与用途（首帧、尾帧、参考图）由模型决定。 |
@@ -67,7 +67,7 @@ Key 需要属于已开放目标视频模型的账号分组。当前有两个视�
 | 其他模型特有字段 | 视模型而定 | 否 | 如 `seed`、`watermark`、`generate_audio`、`prompt_extend`、`mode` 等。只有对应模型/插件支持时才生效；未支持字段可能被忽略或被渠道拒绝。 |
 
 :::caution[不要写“万能字段”]
-不存在一组所有视频模型都支持的统一参数集合。例如 `seconds` 在 `happywan-ref-gl` 等按秒模型是必填的整数（范围随模型不同，如 2–15、3–45、4–45 等），在按次模型可省略，其他模型也可能只允许固定档位；`aspect_ratio`、`resolution`、`input_reference` 等也只对部分模型有效，而 17 款按分辨率分档的模型对 `resolution`/`size` 有强制要求（详见[视频任务指南](/guide/video-tasks/)）。上表列出的是网关与插件常见的字段类别，不代表每个模型都接受它们。请以所选模型当前说明与实际返回的参数错误为准。
+不存在一组所有视频模型都支持的统一参数集合。例如 `seconds` 在 `happywan-ref-gl` 等按秒模型是必填的整数（范围随模型不同，如 2–15、3–45、4–45 等），在按次模型可省略，其他模型也可能只允许固定档位；`aspect_ratio`、`resolution`、`input_reference` 等也只对部分模型有效，而需显式传分辨率的 17 款模型对 `resolution`/`size` 有强制要求（详见[视频任务指南](/guide/video-tasks/)）。上表列出的是网关与插件常见的字段类别，不代表每个模型都接受它们。请以所选模型当前说明与实际返回的参数错误为准。
 :::
 
 ### multipart/form-data
@@ -133,7 +133,7 @@ curl https://25y.si/v1/videos \\
 
 视频生成接口的计费方式以模型为单位，常见为**按秒**或**按次**：
 
-- **按秒**：`seconds` 等时长参数决定计费用量。`视频 返官链` 中除 `doubao-seedance-2-6-flash-ref-call-gl` 外的 7 个官链模型（Seedance 2.0 三款、`doubao-seedance-2-5-gl`、`doubao-seedance-2-6-flash-ref-gl`、`muse-video-2.0-gl`、`happywan-ref-gl`）按成片秒数计费，因此必须准确传入对应范围内的整数 `seconds`。`视频生成` 中按秒模型同样按秒计费，其中 17 款按分辨率分档的模型（原有三款 Seedance `-mc` + 新增 14 款）还按 `resolution`/`size` 对应的分辨率档位分档计价，部分模型只接受离散秒数；完整规则见[视频任务指南](/guide/video-tasks/)中的模型一览与参数规则。其它模型是否按秒、按哪些维度计费，以模型说明、模型页与[模型定价数据](/api/models/pricing/)为准。
+- **按秒**：`seconds` 等时长参数决定计费用量。`视频 返官链` 中除 `doubao-seedance-2-6-flash-ref-call-gl` 外的 7 个官链模型（Seedance 2.0 三款、`doubao-seedance-2-5-gl`、`doubao-seedance-2-6-flash-ref-gl`、`muse-video-2.0-gl`、`happywan-ref-gl`）按成片秒数计费，因此必须准确传入对应范围内的整数 `seconds`。`视频生成` 中按秒模型同样按秒计费，其中需显式传分辨率的 17 款模型（原有三款 Seedance `-mc` + 新增 14 款）里，14 款按 `resolution`/`size` 对应的分辨率档位分档计价，`minimax-h3-wb`、`doubao-seedance-2-5-flash-ts`、`doubao-seedance-2-0-mini-sx` 三款各档同价（仍需传分辨率校验）；部分模型只接受离散秒数，完整规则见[视频任务指南](/guide/video-tasks/)中的模型一览与参数规则。其它模型是否按秒、按哪些维度计费，以模型说明、模型页与[模型定价数据](/api/models/pricing/)为准。
 - **按次**：每次任务请求按固定价计费，例如 `doubao-seedance-2-6-flash-ref-call-gl` 为按次计费并支持省略 `seconds`（具体以模型说明为准）；`视频生成` 中按次固定价模型（原有 4 款 + 新增 19 款）价格不随时长变化，`seconds` 可省略或传入允许范围/列表中的值。Gemini Omni 生成/续写按次计费，但价格按秒数与分辨率（生成）分档，不是按秒线性计价，见[视频任务指南](/guide/video-tasks/)的 Omni 小节。分组强制价或表达式计价等特殊规则以服务端配置为准。
 - **结算流程**：通常在提交阶段按预估用量预扣，任务完成后按实际结果结算差额；任务失败或超时按规则退款。最终费用以账单与实际结算为准。
 - **不写死价格**：各模型单价、分组倍率、在售状态可能随时调整；本页不给出具体金额或倍率，请以[模型定价数据](/api/models/pricing/)、模型页与[模型广场](https://25y.si/pricing)的实时信息为准。
@@ -246,7 +246,7 @@ print("已保存:", output)
 
 | HTTP 状态 / 现象 | 常见原因 | 处理建议 |
 | --- | --- | --- |
-| `400`，参数错误 | 缺少 `model` 或 `prompt`；`seconds` 缺失、非整数、不在允许列表或超出模型范围；17 款按分辨率分档的模型缺少或传入了不支持的 `resolution`/`size`，或两者同时传入时归一到不同档位（含原有三款 Seedance `-mc` 与新增 14 款）；Gemini Omni 生成/续写的分辨率、秒数或 `source_task_id` 不合法；模型不支持所传字段或字段格式不对。 | 根据错误 `message` 修正；先使用模型说明中的最小请求；`happywan-ref-gl` 需传入 4–45 的整数 `seconds`，其它模型按各表允许范围/列表传入 `seconds`（按次模型可省略）；按分辨率分档的 17 款需显式传入 `resolution` 或 `size`，两者同传时须同档；Omni 规则见[视频任务指南](/guide/video-tasks/)的 Omni 小节。 |
+| `400`，参数错误 | 缺少 `model` 或 `prompt`；`seconds` 缺失、非整数、不在允许列表或超出模型范围；需显式传分辨率的 17 款模型缺少或传入了不支持的 `resolution`/`size`，或两者同时传入时归一到不同档位（含原有三款 Seedance `-mc` 与新增 14 款）；Gemini Omni 生成/续写的分辨率、秒数或 `source_task_id` 不合法；模型不支持所传字段或字段格式不对。 | 根据错误 `message` 修正；先使用模型说明中的最小请求；`happywan-ref-gl` 需传入 4–45 的整数 `seconds`，其它模型按各表允许范围/列表传入 `seconds`（按次模型可省略）；需显式传分辨率的 17 款须传入 `resolution` 或 `size`，两者同传时须同档；Omni 规则见[视频任务指南](/guide/video-tasks/)的 Omni 小节。 |
 | `400`，`plugin_request_invalid` 或插件解码错误 | 模型与插件不匹配、字段类型错误（如 multipart 中 `metadata` 不是合法 JSON 字符串）等。 | 核对模型、字段名与值；参考模型说明或改用 JSON 请求。 |
 | `401` | 未携带、携带了无效或过期的 API Key。 | 检查 `Authorization`；不要原样重试。 |
 | `403` / `404` / 模型不可用 | Key 的分组未开放该模型，或该模型不支持 `/v1/videos`。 | 用 `GET /v1/models` 确认模型可见；检查分组权限与模型页。 |

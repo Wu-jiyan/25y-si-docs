@@ -183,7 +183,7 @@ curl -sS https://25y.si/v1/videos \
 
 - `doubao-seedance-2-6-flash-ts` 为 4–30 秒的按秒模型，只支持 `720p`；`seconds` 必须显式传入范围内的整数（此处为 `5`），`resolution` 可显式传 `720p` 或省略（默认即 `720p`）。
 - 按次固定价模型如 `kling-4.0-flash-kk`（720p、固定 5 秒）可以省略 `seconds`，若传入必须为 `5`；`viduq4-ts`、`wan3.0-video-jr`、`grok-imagine-video-1.5-ts` 同样可省略 `seconds`，传入时须在规定范围内。
-- 只有单一分辨率的模型都可省略 `resolution`（默认即唯一支持值）或显式传入支持值；按分辨率分档的 17 款模型（原有三款 Seedance `-mc` + 新增 14 款）必须显式传 `resolution` 或 `size`，缺失或不支持会返回 400。`视频生成` 中 43 款新增合作伙伴模型的离散秒数、按次规则，以及 2 款 Gemini Omni 的参数/分档计费规则见[视频任务指南](/guide/video-tasks/)。
+- 只有单一分辨率的模型都可省略 `resolution`（默认即唯一支持值）或显式传入支持值；需显式传分辨率的 17 款模型（原有三款 Seedance `-mc` + 新增 14 款，其中 14 款分档计价、3 款各档同价）必须显式传 `resolution` 或 `size`，缺失或不支持会返回 400。`视频生成` 中 43 款新增合作伙伴模型的离散秒数、按次规则，以及 2 款 Gemini Omni 的参数/分档计费规则见[视频任务指南](/guide/video-tasks/)。
 
 完整字段、下载与兜底写法见[官链视频完整示例](/cookbook/video-official-link/)；视频接口的通用流程见[视频任务指南](/guide/video-tasks/)与[官链视频指南](/guide/official-video-link/)。
 
