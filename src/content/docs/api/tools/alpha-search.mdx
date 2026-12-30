@@ -1,13 +1,13 @@
 ---
 title: Alpha 搜索
-description: 通过 POST /v1/alpha/search 透传 Codex 独立搜索协议，面向已开通该能力的特定客户端与渠道。
+description: 通过 POST /v1/alpha/search 透传特定客户端的独立搜索协议（Alpha Search），面向已开通该能力的特定客户端与渠道。
 sidebar:
   order: 3
 ---
 
 `POST /v1/alpha/search`
 
-Alpha 搜索是二五云SI 网关对 Codex 独立 Web 搜索协议（Alpha Search）的透传入口。它面向特定客户端与已开通 Alpha Search 端点的渠道，不属于通用 Chat Completions 或 Responses 文本生成接口：请求与响应均按渠道协议转发，网关不做 Chat 模型格式转换。
+Alpha 搜索是二五云SI 网关对特定客户端独立 Web 搜索协议（Alpha Search）的透传入口。它面向特定客户端与已开通 Alpha Search 端点的渠道，不属于通用 Chat Completions 或 Responses 文本生成接口：请求与响应均按渠道协议转发，网关不做 Chat 模型格式转换。
 
 | 项目 | 值 |
 | --- | --- |
@@ -19,7 +19,7 @@ Alpha 搜索是二五云SI 网关对 Codex 独立 Web 搜索协议（Alpha Searc
 | 计费 | 渠道成功响应后，登记一次内置 `web_search_preview` 工具调用 |
 
 :::danger[渠道可用性]
-Alpha 搜索是较冷门的专用能力，需要所选渠道真正开通 Alpha Search 端点（例如支持该协议的 Codex 类渠道或由管理员配置的自定义渠道）。普通 OpenAI 兼容文本渠道通常不支持；未开通时可能返回渠道不支持、无可用渠道、404/405 或渠道错误，且不会自动回退到 DeepSeek 联网搜索或普通 Chat 模型。请先确认渠道说明并实际测试，再在客户端启用。
+Alpha 搜索是较冷门的专用能力，需要所选渠道真正开通 Alpha Search 端点（例如支持该协议的专用客户端渠道或由管理员配置的自定义渠道）。普通 OpenAI 兼容文本渠道通常不支持；未开通时可能返回渠道不支持、无可用渠道、404/405 或渠道错误，且不会自动回退到 DeepSeek 联网搜索或普通 Chat 模型。请先确认渠道说明并实际测试，再在客户端启用。
 :::
 
 ## 鉴权
@@ -40,10 +40,10 @@ API Key 的获取与管理见[鉴权](/start/authentication/)。
 | `model` | string | 是 | 渠道 Alpha 搜索协议对应的模型名，例如 `gpt-5.1` 系列；不能为空。实际可接受的名称取决于渠道配置，并不是通用模型列表中任意模型都可使用。 |
 | `id` | string | 否 | 上层请求标识；原样转发，网关不解释其含义。 |
 | `stream` | boolean | 否 | 原样转发。网关对该端点不做 SSE 流式解析，响应按渠道原文返回。 |
-| `input`、`commands`、`settings` 等 | object 等 | 否 | 由 Codex 独立搜索协议的具体版本定义，网关不校验也不解释；不同渠道与客户端版本可能不同。 |
+| `input`、`commands`、`settings` 等 | object 等 | 否 | 由该独立搜索协议的具体版本定义，网关不校验也不解释；不同渠道与客户端版本可能不同。 |
 
 :::note[为什么只列这些字段]
-Alpha 搜索没有一份由通用大模型平台维护的公开稳定 schema。`input`、`commands.search_query`、`settings.locale` 等结构来自 Codex 客户端的独立搜索协议，可能随客户端和渠道版本变化。本页只确认网关实际校验与改写的顶层字段，不对其余字段的语义或跨版本兼容性作保证。请优先由兼容客户端或渠道提供的调用方式发起请求，不要手工拼装不确定的字段。
+Alpha 搜索没有一份由通用大模型平台维护的公开稳定 schema。`input`、`commands.search_query`、`settings.locale` 等结构来自兼容客户端的独立搜索协议，可能随客户端和渠道版本变化。本页只确认网关实际校验与改写的顶层字段，不对其余字段的语义或跨版本兼容性作保证。请优先由兼容客户端或渠道提供的调用方式发起请求，不要手工拼装不确定的字段。
 :::
 
 请求体示例（字段由渠道协议定义，仅供说明）：
@@ -158,7 +158,7 @@ print(resp.text[:500])
 
 ## 注意事项
 
-- 本接口是面向特定客户端（如 Codex 独立搜索流程）的专用协议，不是通用文本生成模型，也不保证所有分组都有可用渠道。
+- 本接口是面向特定客户端的独立搜索流程的专用协议，不是通用文本生成模型，也不保证所有分组都有可用渠道。
 - 响应按渠道原样返回，网关不提供固定的响应 schema；升级客户端或切换渠道后，响应结构可能变化。
 - 当 Alpha 搜索在当前渠道不可用时，请改用 [DeepSeek 联网搜索](/api/tools/deepseek-search/)或[普通 Chat 模型](/api/text/chat-completions/)，不要向本端点发送 Chat Completions 请求体期望自动兼容。
 - 请通过环境变量注入 API Key，不要把真实 Key 写入前端代码或公开仓库。

@@ -39,7 +39,7 @@ API Key 的获取与管理见[鉴权](/start/authentication/)。
 | `gpt-4o-mini-tts` 等 | 部分较新模型支持 `instructions` 等更细的语音控制，是否支持取决于渠道 |
 
 :::caution[DeepSeek 专用 TTS 不在本接口]
-`deepseek-tts` 不是本接口的模型名。DeepSeek 官方 TTS 是独立的工具 API（`/v1/tools/tts`），本站当前未将其接入为公开路由；请勿按 `deepseek-tts` 调用 `/v1/audio/speech`。
+`deepseek-tts` 当前不是本接口可用的模型名。DeepSeek 专用 TTS 是独立的工具 API（`/v1/tools/tts`），本站当前未将其接入为公开路由，**不要按 `deepseek-tts` 调用 `/v1/audio/speech`**。即使 [`/api/pricing`](https://25y.si/api/pricing) 中出现 `deepseek-tts` 或 `deepseek-asr` 等名称与参考价，也只表示定价目录中存在该条目，不代表本接口或专用工具路由已开通；请以实时 `/api/pricing`、`GET /v1/models` 和实际返回为准，并选择模型列表中实际可用的语音合成模型。
 :::
 
 ## 请求体

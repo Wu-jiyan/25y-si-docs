@@ -60,7 +60,7 @@ API Key 的获取与分组权限见[鉴权](/start/authentication/)与[模型与
 | `mask` | file | 否 | 可选蒙版图片，用于限定需要重绘的区域。仅支持蒙版的模型与渠道可用；常见的透明区域蒙版需与 `image` 的尺寸匹配，具体要求以模型/渠道为准。未支持时可能被忽略或返回错误。 |
 | `n` | integer | 否 | 生成张数。网关校验范围为 1–128，默认 1；多数图像模型一次仅生成 1 张或只接受特定值，以模型为准。 |
 | `size` | string | 否 | 输出尺寸，如 `1024x1024`，必须使用字符 `x` 分隔（不能是 `×`）；允许取值由模型决定。 |
-| `quality` | string | 否 | 质量或分辨率档位。取值因模型而异，例如 `auto`、`low`、`medium`、`high`、`standard`、`hd`，或部分 Gemini 图像模型的 `1K`、`2K`、`4K` 分辨率档位。 |
+| `quality` | string | 否 | 质量或分辨率档位。取值因模型而异，例如 `auto`、`low`、`medium`、`high`、`standard`、`hd`，或部分 Gemini 图像模型的 `1K`、`2K`、`4K`、`8K` 分辨率档位；具体可用档位因模型而异，以模型说明与 [`/api/pricing`](https://25y.si/api/pricing) 实时为准。 |
 | `response_format` | string | 否 | `url` 或 `b64_json`，由模型/渠道支持情况决定；不传时使用默认行为。 |
 | `stream` | boolean | 否 | 以字符串 `true` / `false` 提交。仅部分模型支持流式图像返回；不支持时可能被忽略或报错。 |
 | `watermark` | boolean | 否 | 是否添加水印，仅部分模型支持；普通模型请勿依赖。 |
@@ -117,7 +117,7 @@ API Key 的获取与分组权限见[鉴权](/start/authentication/)与[模型与
 图像编辑的计费比单纯的文生图更依赖模型规则，常见的计价方式包括：
 
 - **按输出张数固定计价**：每张编辑结果按模型单价计费，`n` 或多次重试会增加张数。
-- **按质量/分辨率档位动态计价**：当前四款 Gemini 生图模型（`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`）均按 `quality` 的 1K/2K/4K 档位动态计费，1K/2K 同价、4K 更高；是否可用于本接口以及默认档位、单价以模型页和[模型定价数据](/api/models/pricing/)为准。
+- **按质量/分辨率档位动态计价**：当前四款 Gemini 生图模型（`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`）均按 `quality` 档位动态计费。其中 `gemini-nano-banana-3` 当前已配置 `1K`/`2K`/`4K`/`8K`，其余三款当前已配置 `1K`/`2K`/`4K`；各档单价、是否同价以及各模型是否可用于本接口、默认档位，均以模型页和[模型定价数据](/api/models/pricing/)实时为准。
 - **按输入、输出 token 或混合维度计价**：图像编辑可能同时计入输入图片、提示词与输出图片的 token/费用，尤其对支持高保真、参考图或 mask 的模型，输入图片数量与分辨率可能影响费用。具体是否计入、如何折算，由模型计费规则决定。
 
 实际扣费以服务端账单为准。各模型当前的计费模式、单价、可用档位与分组倍率请查看[模型定价数据](/api/models/pricing/)与模型页；本页不写死任何价格，也不建议用其他模型的单价推算编辑费用。`image_count` 若出现在账单或日志中，表示实际计费的图片数量，不是请求字段。

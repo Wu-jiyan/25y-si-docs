@@ -40,7 +40,7 @@ Key 需要属于已开放目标视频模型的账号分组。当前有两个视�
 `/v1/videos` 的请求结构来自网关的视频任务插件，而不是所有模型共享一张固定参数表。不同模型/插件在以下几类字段上差异最大：
 
 - **时长**：`seconds` 是否必填、取值范围、是否必须为整数，各模型不同；`视频生成` 中除 `vids-omni-1.2-flash`（`seconds` 为整数、默认 `3`，按 `mode` 取 3–15 或 3–10）外，按秒模型必须显式传入范围内整数或离散列表值，按次模型可省略或传入允许范围/列表；部分模型只接受离散秒数（如 `grok-imagine-video-1.5-pro-fb`、`wan3.0-video-hx`）；Gemini Omni 生成/续写必须显式传支持的秒数；
-- **画幅/分辨率**：分辨率由 `resolution` 选择（`size` 可作宽高别名），模型 ID 不含分辨率；单分辨率模型可省略 `resolution` 或显式传入支持值；需显式传分辨率的 17 款模型（原有 3 款 + 新增 14 款，其中 3 款各档同价、14 款分档计价）必须显式传 `resolution` 或 `size`；Gemini Omni 生成可选 `720p`/`up720p`，续写仅 `720p`；`vids-omni-1.2-flash` 改用 `size` 选择 `1280x720`/`720x1280`；
+- **画幅/分辨率**：分辨率由 `resolution` 选择（`size` 可作宽高别名），模型 ID 不含分辨率；单分辨率模型可省略 `resolution` 或显式传入支持值；需显式传分辨率的 17 款模型（原有 3 款 + 新增 14 款）必须显式传 `resolution` 或 `size`，其中 14 款分档计价（原有三款及新增 11 款）、3 款各档同价（`minimax-h3-wb`、`doubao-seedance-2-5-flash-ts`、`doubao-seedance-2-0-mini-sx`）；Gemini Omni 生成可选 `720p`/`up720p`，续写仅 `720p`；`vids-omni-1.2-flash` 改用 `size` 选择 `1280x720`/`720x1280`；
 - **参考图/首帧**：用 `image`、`input_reference`、`images` 还是其他字段，传 URL 还是上传文件；
 - **模型特有参数**：例如 `metadata`、`seed`、`watermark`、`generate_audio`、`mode` 等，只在部分模型上生效。
 

@@ -32,7 +32,7 @@ sidebar:
 | 其他转写模型 | 部分模型仅支持 `/v1/audio/transcriptions`，不支持本接口；调用前请确认模型能力 |
 
 :::caution[DeepSeek 无本接口对应的翻译端点]
-DeepSeek 未提供本接口对应的音频翻译端点，其专用 ASR 模型也不支持 `/v1/audio/translations`。请勿将 DeepSeek 专用 ASR 模型名用于本接口，应选择实际支持翻译的模型。
+DeepSeek 未提供本接口对应的音频翻译端点，其专用 ASR 模型也不支持 `/v1/audio/translations`，本站也未注册 DeepSeek 专用 `/v1/tools/asr`、`/v1/tools/tts`、`/v1/tools/ocr` 公开路由。请勿将 `deepseek-asr` 用于本接口；即使 [`/api/pricing`](https://25y.si/api/pricing) 中出现相关名称，也只是定价目录条目，不代表翻译接口可用。应选择实际支持翻译的模型。
 :::
 
 ## 请求体

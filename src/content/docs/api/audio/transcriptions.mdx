@@ -34,7 +34,7 @@ sidebar:
 | `gpt-4o-transcribe`、`gpt-4o-mini-transcribe` 等 | 支持的参数与 `response_format` 以模型和渠道说明为准 |
 
 :::caution[DeepSeek 专用 ASR 不在本接口]
-DeepSeek 专用 ASR 不在 `/v1/audio/transcriptions`：其官方入口是独立的 `/v1/tools/asr`，本站当前未接入为公开路由。请勿将 DeepSeek 专用 ASR 模型名用于本接口，应选择模型列表中支持本接口的转写模型。
+DeepSeek 专用 ASR 不在 `/v1/audio/transcriptions`：其官方入口是独立的 `/v1/tools/asr`，本站当前未注册该公开路由，也未将其接入本接口。请勿将 `deepseek-asr` 用于本接口，应选择模型列表中支持本接口的转写模型。即使 [`/api/pricing`](https://25y.si/api/pricing) 中出现 `deepseek-asr`、`deepseek-tts`、`deepseek-ocr` 等名称与参考价，也只表示定价目录中存在该条目，不代表本接口或专用工具路由已开通；请以实时 `/api/pricing`、`GET /v1/models` 和实际返回为准。
 :::
 
 ## 请求体

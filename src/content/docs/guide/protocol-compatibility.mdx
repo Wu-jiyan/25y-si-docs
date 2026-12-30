@@ -18,7 +18,7 @@ sidebar:
 | 协议 / 接口 | 方法与路径 | 请求格式核心 | 典型客户端与场景 |
 | --- | --- | --- | --- |
 | OpenAI Chat Completions | `POST /v1/chat/completions`；另保留旧式 `POST /v1/completions` | `model`、`messages`、`stream`、`tools` | OpenAI SDK、Cherry Studio、Cursor、LangChain、Dify 等绝大多数第三方工具；兼容面最广。 |
-| OpenAI Responses | `POST /v1/responses`；`POST /v1/responses/compact`；`GET /v1/responses/{response_id}`；WebSocket `GET /v1/responses` | `model`、`input`、`instructions`、`max_output_tokens`、`tools` | Codex CLI、原生使用 Responses API 的 Agent 与工具、需要 Responses 事件模型的客户端。 |
+| OpenAI Responses | `POST /v1/responses`；`POST /v1/responses/compact`；`GET /v1/responses/{response_id}`；WebSocket `GET /v1/responses` | `model`、`input`、`instructions`、`max_output_tokens`、`tools` | 原生使用 Responses API 的 Agent 与工具、需要 Responses 事件模型的编程 CLI 或客户端。 |
 | Claude Messages | `POST /v1/messages` | `model`、`max_tokens`、`messages`、顶层 `system`、`tools` | Anthropic 官方 SDK、Claude Code 以及其他 Anthropic 格式客户端。 |
 | Gemini 原生 | `POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent?alt=sse`、`:embedContent`、`:batchEmbedContents`；`GET /v1beta/models` | `contents`、`parts`、`systemInstruction`、`generationConfig`、`tools` | 使用 Gemini 原生请求格式的客户端与 SDK。仅部分 Gemini 模型与分组支持。 |
 | 模型列表 | `GET /v1/models`、`GET /v1beta/models`、`GET /v1beta/openai/models` | 无请求体 | 查询当前 Key 可用的模型、检查 `supported_endpoint_types`。 |
@@ -141,7 +141,7 @@ sidebar:
 | 你的情况 | 推荐选择 | 原因与配置要点 |
 | --- | --- | --- |
 | 使用 OpenAI SDK、Cherry Studio、Cursor、LangChain、Dify 等第三方工具，或需要在多个模型间切换 | **OpenAI Chat Completions** | 兼容面最广；`base_url` 设为 `https://25y.si/v1`。Claude、Gemini 模型也可通过本入口调用，但协议特有字段可能折损。 |
-| 使用 Codex CLI 或明确依赖 Responses API（`input`、`instructions`、Responses 事件流、托管工具）的客户端 | **OpenAI Responses** | `base_url` 为 `https://25y.si/v1`；优先选择原生支持 Responses 的模型与渠道（以模型说明与实测为准）；其他模型可尝试经转换，但需验证工具、推理与流式事件是否符合客户端预期。 |
+| 使用编程 CLI 或明确依赖 Responses API（`input`、`instructions`、Responses 事件流、托管工具）的客户端 | **OpenAI Responses** | `base_url` 为 `https://25y.si/v1`；优先选择原生支持 Responses 的模型与渠道（以模型说明与实测为准）；其他模型可尝试经转换，但需验证工具、推理与流式事件是否符合客户端预期。 |
 | 使用 Anthropic SDK、Claude Code，或依赖 `system`、内容块、`thinking`、`cache_control`、`tool_use` 等 Anthropic 语义 | **Claude Messages** | 使用 Claude 系列模型；Anthropic SDK 与 Claude Code 的 `base_url` 填 `https://25y.si`（**不带 `/v1`**，客户端会自行拼接 `/v1/messages`）。 |
 | 使用 Gemini 原生客户端，或依赖 `safetySettings`、`generationConfig.thinkingConfig`、`responseSchema`、`groundingMetadata` 等原生字段 | **Gemini 原生接口** | 路径为 `https://25y.si/v1beta/models/{model}:generateContent`（流式用 `:streamGenerateContent?alt=sse`），模型选择当前分组可用的 Gemini 模型；仅部分 Gemini 模型与分组支持。 |
 | 代码里已经全用 OpenAI 格式，但想调用 Gemini 模型 | **OpenAI Chat Completions** | 没有 `/v1beta/openai/chat/completions`；直接用 `POST /v1/chat/completions` 与 Gemini 模型名即可，网关会转换。 |

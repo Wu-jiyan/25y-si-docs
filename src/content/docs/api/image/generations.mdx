@@ -34,7 +34,7 @@ curl https://25y.si/v1/images/generations \\
 
 `model` 必须是当前 API Key 所属分组已开放、且渠道实际支持图像生成接口的模型。可用模型、所属分组与端点类型会随站点上架情况变化，请以 [模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/)与模型页为准。
 
-当前 Gemini 生图渠道公开上架 4 款 Gemini 图像模型：`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`（旧的后缀型号 `nano-banana-pro-*` / `nano-banana2-*` 已隐藏下架）。四款均按 `quality` 档位（`1K`/`2K`/`4K`）动态计费，其中 1K 与 2K 同价、4K 更高；具体可见性、单价与默认档位以 `/api/pricing`、模型页与模型说明实时为准。
+当前 Gemini 生图渠道公开上架 4 款 Gemini 图像模型：`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`（旧的后缀型号 `nano-banana-pro-*` / `nano-banana2-*` 已隐藏下架）。四款均按 `quality` 档位动态计费：`gemini-nano-banana-3` 当前已配置 `1K`/`2K`/`4K`/`8K`，其余三款（`gemini-nano-banana-2.1`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`）当前已配置 `1K`/`2K`/`4K`。各档位单价与计费规则可能调整，具体可用档位、可见性、默认档位与单价以 [`/api/pricing`](https://25y.si/api/pricing)、模型页与模型说明实时为准。
 
 不同模型的差异主要体现在：
 
@@ -67,7 +67,7 @@ Midjourney 生图渠道当前在 `Midjourney 生图` 分组（分组倍率 `1`�
 | `prompt` | string | 是 | 图像描述。语言、长度限制与是否支持负面提示由模型决定；过长的提示词可能被截断或被渠道拒绝。 |
 | `n` | integer | 否 | 生成张数。取值 1–128，默认 1；并非所有模型支持大于 1，部分模型一次仅生成 1 张。请求数量会直接影响计费张数。Midjourney 渠道固定为 `1`，见上文「Midjourney 专用参数」。 |
 | `size` | string | 否 | 输出尺寸，常见形式为 `1024x1024`、`1536x1024`、`1024x1536` 等，必须用字符 `x` 分隔，不能写乘号 `×`。可用取值由模型决定；不传时由模型使用默认尺寸。按分辨率档位计费的模型会用尺寸折算计费档位。 |
-| `quality` | string | 否 | 质量或分辨率档位。取值因模型而异：OpenAI 图像模型常见 `auto`、`low`、`medium`、`high`、`standard`、`hd`；当前四款 Gemini 生图模型（`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`）按输出档位计费，可使用 `1K`、`2K`、`4K`（不区分大小写，如 `2K`、`4k`）。其中 `gemini-nano-banana-2.1` 与 `gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro` 与 `gemini-nano-banana-2` 由渠道按 `quality` 动态映射具体 SKU，1K 为默认档位。`gemini-nano-banana-3` 当前仅配置 `1K`/`2K`/`4K`，8K 未配置。传了模型不支持的值可能被忽略或返回 400。 |
+| `quality` | string | 否 | 质量或分辨率档位。取值因模型而异：OpenAI 图像模型常见 `auto`、`low`、`medium`、`high`、`standard`、`hd`；当前四款 Gemini 生图模型（`gemini-nano-banana-2.1`、`gemini-nano-banana-3`、`gemini-nano-banana-pro`、`gemini-nano-banana-2`）按输出档位计费，取值不区分大小写（如 `2K`、`4k`）。其中 `gemini-nano-banana-3` 当前已配置 `1K`、`2K`、`4K`、`8K`；`gemini-nano-banana-2.1`、`gemini-nano-banana-pro`、`gemini-nano-banana-2` 当前已配置 `1K`、`2K`、`4K`。`gemini-nano-banana-2.1` 与 `gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro` 与 `gemini-nano-banana-2` 由渠道按 `quality` 动态映射具体 SKU，1K 为默认档位。各模型实际可用档位与单价以 [`/api/pricing`](https://25y.si/api/pricing) 与模型说明实时为准；传了模型不支持的值可能被忽略或返回 400。 |
 | `response_format` | string | 否 | 响应中图片的返回形式：`url`（返回可下载的图片链接）或 `b64_json`（返回 Base64 编码的图片数据）。是否两种都支持由模型与渠道决定；不传时使用模型默认行为。 |
 | `background` | string | 否 | 背景控制，例如 `transparent`、`opaque`、`auto`，仅部分图像模型支持透明背景。 |
 | `output_format` | string | 否 | 输出图片格式，例如 `png`、`jpeg`、`webp`，仅部分模型支持；支持的格式与默认值以模型为准。 |
@@ -129,7 +129,7 @@ Midjourney 生图渠道当前在 `Midjourney 生图` 分组（分组倍率 `1`�
 图像生成通常按**实际生成的图片张数**计费，但不同模型的计价维度不完全相同：
 
 - **按张固定价**：每张图片一个单价，实际计费张数通常以实际生成的图片数量为准（可能等于请求的 `n`，也可能因渠道返回不同而异），重试会额外产生请求与费用。
-- **按分辨率/质量档位计价**：上述四款 Gemini 生图模型均按 `quality` 档位（`1K`/`2K`/`4K`）动态计费，1K 与 2K 同价、4K 更高；`image_count` 由请求的 `n` 决定。`gemini-nano-banana-2.1`、`gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro`、`gemini-nano-banana-2` 由渠道按 `quality` 动态映射具体 SKU（1K 为默认）。`gemini-nano-banana-3` 当前仅配置 `1K`/`2K`/`4K`，8K 未配置。具体档位划分、默认档位与单价以模型页和[模型定价数据](/api/models/pricing/)实时为准，本页不写死金额。
+- **按分辨率/质量档位计价**：上述四款 Gemini 生图模型均按 `quality` 档位动态计费；`gemini-nano-banana-3` 当前已配置 `1K`/`2K`/`4K`/`8K`，`gemini-nano-banana-2.1`、`gemini-nano-banana-pro`、`gemini-nano-banana-2` 当前已配置 `1K`/`2K`/`4K`。`image_count` 由请求的 `n` 决定。`gemini-nano-banana-2.1`、`gemini-nano-banana-3` 的 `quality` 直接透传；`gemini-nano-banana-pro`、`gemini-nano-banana-2` 由渠道按 `quality` 动态映射具体 SKU（1K 为默认）。各档位单价、是否同价与默认档位以模型页和[模型定价数据](/api/models/pricing/)实时为准，本页不写死金额。
 - **按次（按组）**：当前 Midjourney 生图渠道的 `midjourney` 与 `midjourney-niji8` 每次成功请求按组计费一次，每次返回一组 4 张图不计为 4 次；`midjourney` 按 `speed` 分档（`relax` 默认档与 `fast` 档单价不同），`midjourney-niji8` 当前 `auto`/`hd` 同价按次。具体价格以模型页和[模型定价数据](/api/models/pricing/)实时为准，详见 [Midjourney 生图指南](/guide/midjourney/)。
 - **按 token 或混合维度**：少数模型可能按输入/输出 token 或组合维度计价，具体规则由平台配置决定。
 

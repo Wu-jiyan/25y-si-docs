@@ -94,7 +94,7 @@ $env:Path = 'E:\node-v22.23.4;' + $env:Path
 | 分组 | 约定目录 | 页面与 `sidebar.order` |
 | --- | --- | --- |
 | 开始使用 | `start/` | `overview` 1、`quickstart` 2、`authentication` 3、`models-and-groups` 4、`errors-and-rate-limits` 5 |
-| 开发指南 | `guide/` | `streaming` 1、`tool-calling` 2、`multimodal` 3、`protocol-compatibility` 4、`sdk-and-clients` 5、`video-tasks` 6、`official-video-link` 7、`midjourney` 8 |
+| 开发指南 | `guide/` | `streaming` 1、`tool-calling` 2、`multimodal` 3、`protocol-compatibility` 4、`sdk-and-clients` 5、`video-tasks` 6、`official-video-link` 7、`midjourney` 8、`quality` 9 |
 | API 参考 · 文本生成 | `api/text/` | `chat-completions` 1、`responses` 2、`completions` 3、`messages` 4、`gemini` 5、`embeddings` 6、`rerank` 7 |
 | API 参考 · 图像生成 | `api/image/` | `generations` 1、`edits` 2 |
 | API 参考 · 视频生成 | `api/video/` | `create` 1、`status` 2、`content` 3 |
@@ -191,12 +191,12 @@ nginx / 宝塔：纯静态站点，root 指向 /www/wwwroot/docs.25y.si/current
 - **基础元数据（Starlight 默认，无需重复配置）**：每页唯一 `title` / `description`、`<link rel="canonical">`（与当前 URL 一致、末尾带 `/`）、`og:title`、`og:type=article`、`og:url`、`og:locale`、`og:description`、`og:site_name`、`twitter:card=summary_large_image`；favicon 仍统一为 `https://res.25y.cn/favicon.ico`。
 - **`src/components/Head.astro`（全站 Head 覆写）**：在默认 Head 之后追加 `<meta name="robots" content="index, follow, max-image-preview:large">` 与一段 `application/ld+json`：站点级 `Organization`（二五云SI，`https://25y.si/`）+ `WebSite`（二五云SI 文档，`https://docs.25y.si/`，`zh-CN`），首页为 `WebPage`，其余文档页为 `TechArticle`（`headline` / `description` / `inLanguage` / `url` / `isPartOf` / `author` / `publisher`）。不写虚构日期、评分或假 `SearchAction`（Pagefind 是纯客户端搜索，没有可提交的查询 URL）。404 只输出 `<meta name="robots" content="noindex, follow">`，不输出 JSON-LD；普通页面若在 frontmatter 显式配置了 robots meta，则以页面配置为准（404 始终 noindex）。
 - **分享图**：`public/og-cover.png`（1200×630 PNG，约 96 KB；品牌色 +「二五云SI API 文档」+ 现有 favicon 合成，不是手绘 SVG）。`astro.config.mjs` 的 `head` 为全站追加绝对地址的 `og:image`（含 type / width / height / alt）与 `twitter:image`（含 alt）；Starlight 已输出的 OG / Twitter 字段不重复声明。替换分享图时保持文件名与 1200×630 尺寸，并同步 `head` 中的 width / height。
-- **sitemap 与 robots**：`sitemap-index.xml` / `sitemap-0.xml` 由 `@astrojs/sitemap` 随构建自动生成，覆盖全部公开文档路由（当前 37 条，含 `/guide/midjourney/`），不含 `404.html`；`trailingSlash: 'always'` 下 URL 以 `/` 结尾。`public/robots.txt` 输出 `User-agent: *`、`Allow: /` 与 `Sitemap: https://docs.25y.si/sitemap-index.xml`。新增文档无需改这些文件。
+- **sitemap 与 robots**：`sitemap-index.xml` / `sitemap-0.xml` 由 `@astrojs/sitemap` 随构建自动生成，覆盖全部公开文档路由（当前 38 条，含 `/guide/midjourney/` 与 `/guide/quality/`），不含 `404.html`；`trailingSlash: 'always'` 下 URL 以 `/` 结尾。`public/robots.txt` 输出 `User-agent: *`、`Allow: /` 与 `Sitemap: https://docs.25y.si/sitemap-index.xml`。新增文档无需改这些文件。
 
 ### IndexNow 自动提交
 
 - **公开 key（不是秘密）**：`153ae594ae3052eb79881620ed91abef`；`keyLocation` 为 <https://docs.25y.si/153ae594ae3052eb79881620ed91abef.txt>。仓库内 `public/153ae594ae3052eb79881620ed91abef.txt` 只含这 32 位 key 本身，`scripts/indexnow.mjs` 的 `KEY` 常量同步该值。IndexNow 规范要求 key 文件名必须为 `<key>.txt`，因此不另建 `public/indexnow-key.txt`。
-- **自动链路**：`main` push → `build` job 执行 `npm ci` / `npm run build`，并在 `dist/deploy-sha.txt` 写入本次 `GITHUB_SHA` 后上传 artifact → `deploy` job 推 `deploy` 分支 → 新增 `indexnow` job（`needs: [build, deploy]`，仅 `main`）。脚本从本次构建的 `dist/sitemap-0.xml` 解析同 host 的 `<loc>`（去重、排除 404、单次最多 10,000 条；当前 37 条），随后轮询 `https://docs.25y.si/deploy-sha.txt` 与 keyLocation（默认最多 300 秒、每 10 秒一次，均带 cache-busting 查询串以避开线上 `max-age=300` 缓存）。确认生产已切到本次构建且 key 内容正确后，才 `POST https://api.indexnow.org/indexnow`，JSON 字段为 `host`、`key`、`keyLocation`、`urlList`。HTTP 200 / 202 记为接受并输出状态；网络异常、非 200 / 202 或等待超时只输出 `::warning::` 并跳过，不阻断已完成的部署（`indexnow` job 另设 `continue-on-error: true`）。
+- **自动链路**：`main` push → `build` job 执行 `npm ci` / `npm run build`，并在 `dist/deploy-sha.txt` 写入本次 `GITHUB_SHA` 后上传 artifact → `deploy` job 推 `deploy` 分支 → 新增 `indexnow` job（`needs: [build, deploy]`，仅 `main`）。脚本从本次构建的 `dist/sitemap-0.xml` 解析同 host 的 `<loc>`（去重、排除 404、单次最多 10,000 条；当前 38 条），随后轮询 `https://docs.25y.si/deploy-sha.txt` 与 keyLocation（默认最多 300 秒、每 10 秒一次，均带 cache-busting 查询串以避开线上 `max-age=300` 缓存）。确认生产已切到本次构建且 key 内容正确后，才 `POST https://api.indexnow.org/indexnow`，JSON 字段为 `host`、`key`、`keyLocation`、`urlList`。HTTP 200 / 202 记为接受并输出状态；网络异常、非 200 / 202 或等待超时只输出 `::warning::` 并跳过，不阻断已完成的部署（`indexnow` job 另设 `continue-on-error: true`）。
 - **手动触发 / 排障**（在仓库根目录、已有 `dist/` 时）：
 
   ```bash

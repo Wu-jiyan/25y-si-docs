@@ -137,7 +137,7 @@ Responses 中的 `input_audio` 片段使用相同结构 `{"type":"input_audio","
 :::
 
 :::caution[DeepSeek OCR、TTS、ASR 不是本页的通用多模态写法]
-DeepSeek 的 `deepseek-ocr`、`deepseek-tts`、`deepseek-asr` 属于独立的专用能力，官方分别提供 `/v1/tools/ocr`、`/v1/tools/tts`、`/v1/tools/asr` 工具接口，并不是在 `chat/completions` 中放一个 `image_url`、`input_audio` 或 `file` 片段即可调用。本站当前未将这些工具作为公开路由开放，请勿用 `/v1/audio/speech`、`/v1/audio/transcriptions` 或通用对话接口去调用这些 DeepSeek 专用模型；相关能力是否开放、以何种形式开放，以模型页与后续文档为准。
+DeepSeek 的 `deepseek-ocr`、`deepseek-tts`、`deepseek-asr` 属于独立的专用能力，官方分别提供 `/v1/tools/ocr`、`/v1/tools/tts`、`/v1/tools/asr` 工具接口，并不是在 `chat/completions` 中放一个 `image_url`、`input_audio` 或 `file` 片段即可调用。本站当前未注册上述专用工具路由，也未把这些模型接入 `/v1/audio/speech`、`/v1/audio/transcriptions` 或通用对话接口；即使 [`/api/pricing`](https://25y.si/api/pricing) 中出现 `deepseek-ocr`、`deepseek-tts`、`deepseek-asr` 的名称与参考价，也只表示定价目录存在条目，不代表能力已公开可用。请以实时 `/api/pricing`、`GET /v1/models` 与实际返回为准，不要调用不存在的路由。
 :::
 
 ## 文件与 PDF

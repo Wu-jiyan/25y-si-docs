@@ -16,6 +16,7 @@ sidebar:
 | 控制台 | [25y.si/console](https://25y.si/console) |
 | 模型广场与定价页 | [25y.si/pricing](https://25y.si/pricing) |
 | 公开定价数据 | `https://25y.si/api/pricing` |
+| 降智检测（GPT 公开观察） | [25y.si/quality](https://25y.si/quality)，说明见[降智检测与 GPT 质量观察](/guide/quality/) |
 
 - 推理请求把 Base URL 填到 `/v1` 为止，后面按协议拼接 `/chat/completions`、`/responses`、`/videos` 等路径；不要把完整端点路径填进 `base_url`。
 - 两个推理域名都可以作为 Base URL。控制台、模型广场和公开定价数据在 `25y.si`。
@@ -54,9 +55,10 @@ sidebar:
 | 使用搜索或网页抓取工具 | [DeepSeek 搜索](/api/tools/deepseek-search/)、[DeepSeek 抓取](/api/tools/deepseek-fetch/)、[Alpha Search](/api/tools/alpha-search/) | `tools/search` 与 `tools/fetch` 受渠道能力限制，并非所有分组都可用；详见各页的可用性说明。 |
 | 跑音乐、图片批处理等长任务 | [异步任务与产物](/api/tasks/tasks/) | 按任务插件 key 提交，再按任务 ID 轮询并下载产物；使用通用 `/v1/tasks` 接口或各插件声明的专用路由。 |
 | 查模型、分组与价格 | [模型与分组](/start/models-and-groups/)、[模型列表](/api/models/list-models/)、[模型定价数据](/api/models/pricing/) | `GET /v1/models` 按当前 Key 返回可用集合；`GET /api/pricing` 是公开定价数据，两者用途不同。 |
+| 查看 GPT 分组降智检测 | [降智检测与 GPT 质量观察](/guide/quality/)、[25y.si/quality](https://25y.si/quality) | 仅展示 GPT Pro、GPT 企业（含 Fast/UltraFast）、GPT 不降智特惠、GPT 稳定 4 个已接入的 GPT 分组；展示 jev焚决、糖果逻辑、指纹检测、鹈鹕 SVG 观察与最近 30 轮记录，不是全站所有分组的监控。 |
 
 :::caution[能力边界]
-当前未接入 DeepSeek 专用 OCR、TTS、ASR 的官方 Tool API，请不要把 `deepseek-ocr`、`deepseek-tts`、`deepseek-asr` 之类的名称当作已开通的公开路由来调用。`/v1/tools/search` 与 `/v1/tools/fetch` 也只在对应渠道支持时可用。定价数据或模型列表中出现某个名称，不等于任意 Key 都能调用对应能力。
+当前未接入 DeepSeek 专用 OCR、TTS、ASR 的官方工具接口：本站没有注册 `/v1/tools/ocr`、`/v1/tools/tts`、`/v1/tools/asr` 公开路由，也没有把 `deepseek-ocr`、`deepseek-tts`、`deepseek-asr` 接入 `/v1/audio/*` 或通用对话接口。`/api/pricing` 中可能出现这些名称与参考价，但那只是定价目录中的条目，不代表对应专用路由或模型已公开可用；请不要按这些名称调用不存在的路由。`/v1/tools/search` 与 `/v1/tools/fetch` 也只在对应渠道支持时可用。实际可用模型请以 `GET /v1/models`、实时 `/api/pricing` 与实际返回为准。
 :::
 
 ## 官方直链视频
